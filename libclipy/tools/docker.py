@@ -13,8 +13,8 @@ class Container():
         self.docker = docker
         self.args = args
 
-    def cmd(self, *args, user=None, **kwargs):
-        return self.docker.exec(*['-u', user]*bool(user), self.container_id, *args, **kwargs)
+    def cmd(self, *args, user=None, pty=False, **kwargs):
+        return self.docker.exec(*['-u', user]*bool(user), *['-it']*pty, self.container_id, *args, **kwargs)
 
     def cp(self, path_from, path_to):
         _add_hash = lambda x: f'{self.container_id}{x}' if str(x).startswith(':') else x
@@ -74,7 +74,7 @@ class Docker(SysTool):
         hash_input = bytearray(b''.join(line.encode('utf8') for line in dockerfile))
         for s in sorted(secrets): hash_input.extend(s.encode('utf8') + b'\x00' + secrets[s].read_bytes())
         for k in sorted(build_args): hash_input.extend(f'{k}={build_args[k]!r}'.encode('utf8'))
-        tag = base64.b64encode(hashlib.sha256(hash_input).digest(), altchars=b'_-').decode('utf8').replace('=','')
+        tag = base64.b64encode(b'\xff\xff'+hashlib.sha256(hash_input).digest()+b'\xff\xff', altchars=b'01').decode('utf8')
     # Find existing images
         image = None
         old_images = []
@@ -84,7 +84,7 @@ class Docker(SysTool):
                 image = img
             else:
                 old_images.append(img['ID'])
-        if image: return img
+        if image: return
     # Build it
         name_tag = f'{name}:{tag}'            
         cmd = ['build', '-f-', (project_root/root).resolve()]
@@ -100,9 +100,27 @@ class Docker(SysTool):
     # Delete old images
         if remove_old and old_images:
             self.rmi(*old_images).say(f"{CLR.y}Removing {len(old_images)} old image(s){CLR.x}").call()
+        return image
 
 
+    def ensure_volume(self, name, init=None, on_create=None):
+        if self.volumes(name): return
+        
+        self.volume('create', name).say(f"Creating persistent volume: {name!r}").call()
+        try:
+            if init: init()
+        except BaseException:
+            self.volume('rm', name).say().call()
+            raise
+        if on_create: on_create()
+    
 
-    def ensure_volume(self, name):
-        if self.volumes(name): return True
-        self.volume('create', name).say(f"Creating persistent volume: {CLR.y}{name!r}{CLR.x}").call()
+    def gc_volumes(self, prefix, keep=None):
+        ''' Remove all volumes that start with prefix except the volume named `keep`.
+        '''
+        for v in self.volumes(prefix):
+            if v == keep or not v.startswith(prefix): continue
+            try:
+                self.volume('rm', v).say(f"Removing old volume: {v}").call('null')
+            except Exception:
+                pass

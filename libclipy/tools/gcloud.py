@@ -155,9 +155,9 @@ class IAPTunnel():
         if hasattr(self, '_iter'): self._iter.close()
 
 
-    def rsync(self):
+    def rsync(self, **kwargs):
         from .rsync import Rsync
-        return Rsync(remote=f'{self.gcloud.username}@127.0.0.1:{self.port}', i=self.gcloud.ssh_key)
+        return Rsync(remote=f'{self.gcloud.username}@127.0.0.1:{self.port}', i=self.gcloud.ssh_key, **kwargs)
         
 
     def ssh(self):
@@ -194,7 +194,10 @@ class SSHCmd(Cmd):
                 if not getattr(channel, f'recv{postfix}_ready')(): return True
                 data = getattr(channel, f'recv{postfix}')(4096)
                 if out[src] is None:
-                    if c.channels[src] != 'null': getattr(sys, src).buffer.write(data)
+                    if c.channels[src] != 'null':
+                        stream = getattr(sys, src).buffer
+                        stream.write(data)
+                        stream.flush()
                 else:
                     out[src].extend(data)
         # Wait for all output and the exit code

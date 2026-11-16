@@ -1,11 +1,11 @@
-# python is executed with -I, so we need to manually add the project root to the path
+# python is executed with -I, so we need to manually add the project root to the path and apply PYTHON* options.
 import sys, os, signal, time, logging
 sys.path.insert(0, sys.argv[3])
+if os.environ.get('PYTHONUNBUFFERED'): sys.stdout.reconfigure(write_through=True)
 
 # Set logging class early so top-level getLogger() calls during imports use our logger
 from libclipy.core.logger import ClipyLogger, ClipyLogFilter
 logging.setLoggerClass(ClipyLogger)
-
 
 # Handle ctl-c SIGINT
 task = None

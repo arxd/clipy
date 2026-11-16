@@ -120,9 +120,9 @@ class Command():
 
     async def each_async(self, *args, **kwargs):
         import asyncio
-        loop = asyncio.get_running_loop()
-        # This might take a long time if it needs to create a new virtual environment
-        venv_path = await loop.run_in_executor(None, type(self).get_venv().venv_path, 'bin/python')
+        # This might take a long time if it needs to create a new virtual environment.
+        # to_thread (unlike loop.run_in_executor) copies our contextvars, which is where every ConfigVar value lives
+        venv_path = await asyncio.to_thread(type(self).get_venv().venv_path, 'bin/python')
         cmd, each_args = Cmd.entry_point(venv_path, pipe=True, cmd=(self, args, kwargs))
         try:
             agen = cmd.each_async(**each_args, kill=signal.SIGINT)

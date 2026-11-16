@@ -31,7 +31,8 @@ def new_(project_path, feature__f=[]):
     sed = Sed()
     sed.sub(proj.file('config.py'), f"s/name = .*/name = '{name}'/", f"s/'core.*libclipy'/'libclipy'/", f"s/version = .*/version = '0.0.1'/")
     sed.sub(proj.file('README.rst'), f"1s/.*/{'='*(len(name)+1)}/", f'2s/.*/{name.title()}/', f"3s/.*/{'='*(len(name)+1)}/")
-    entries = [f"'libclipy.{x.replace('.','_')}', "  for x in features if x.startswith('cli.') or x == 'docs']
+    entries = [f"'libclipy.{x.replace('.','_')}', "  for x in features if x.startswith('cli.')]
+    if 'docs' in features: entries += ['libclipy.cli_docs::docs']
     sed.sub(proj.file('cli.py'), f"s/@Command.*/@Command({''.join(entries)}sub_required=False)/")
     proj._info = {'version':version, 'features':features}
     proj.set_info(hashes={str(f):clipy.hash(f) for f in files}, venvs={})

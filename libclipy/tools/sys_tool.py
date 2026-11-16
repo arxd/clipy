@@ -30,7 +30,7 @@ class VerifiedTool(type):
         try:
             MyVerifiedTool = self._instances[name]
         except KeyError:
-            MyVerifiedTool = VerifiedTool(name, (self,), {})
+            MyVerifiedTool = type(self)(name, (self,), {})
             self._instances[name] = MyVerifiedTool
             MyVerifiedTool.verify(*verify_args)
         return MyVerifiedTool(**kwargs)

@@ -1,6 +1,9 @@
-from cli import Command, UsageError, CLR, Cmd, Venv
-from libclipy.tools.gcloud import GCloud, get_free_port
+from cli import Command, UsageError, CLR, Cmd, Venv, ConfigVar
+from libclipy.tools.gcloud import GCloud
 from libclipy.core.errors import CmdError
+
+backend_name = ConfigVar('backend_name The name of the load-balancer backend')
+neg_name = ConfigVar('neg_name The name of the backend NEG')
 
 
 @Command('.cli_gcp')
@@ -38,7 +41,7 @@ def instance(cmd, name, *args, disk=False):
 
 
 @Command()
-def spawn(name, *, machine__m='e2-micro', image__i='debian-cloud/debian-13', zone__z=None, disk__d='10GB', neg__n=None):
+def spawn(name, *, machine__m='e2-micro', image__i='/app', zone__z=None, disk__d='10GB'):
     ''' Spawn a new server instance
 
     Parameters:
@@ -46,8 +49,8 @@ def spawn(name, *, machine__m='e2-micro', image__i='debian-cloud/debian-13', zon
             The instance name.
         --machine -m <type> | e2-micro
             The machine type. https://docs.cloud.google.com/compute/docs/general-purpose-machines#e2-standard
-        --image -i <name>
-            The name of an image or the project/family (e.g. debian-cloud/debian-13, /my-family)
+        --image -i <name> | /app
+            The name of a machine-image or the project/family (e.g. debian-cloud/debian-13, /my-family)
         --disk -d <size> | 10GB
             The size of the disk.
         --zone -z <name> | GCloud.default_zone
@@ -57,14 +60,14 @@ def spawn(name, *, machine__m='e2-micro', image__i='debian-cloud/debian-13', zon
     if len(img:=image__i.split('/')) == 2:
         image = {'image':gcloud.compute('images', 'describe-from-family', img[1], *('--project', img[0])*bool(img[0]), json=True).call()['selfLink']}
     else:
-        image = {'image_family':img[0], 'image_project':gcloud.project_id}
-        #image = {'source_machine_image':gcloud.compute('machine-images', 'describe', img[0], json=True).call()['selfLink']}
+        image = {'source_machine_image':gcloud.compute('machine-images', 'describe', img[0], json=True).call()['selfLink']}
     if zone__z is None: zone__z = gcloud.zone
     subnet = zone__z.rsplit('-',1)[0]
     print(f'Creating {CLR.c}{name}.{zone__z}.c.{gcloud.project_id}.internal{CLR.x} in subnet {subnet!r}')    
     args = dict(
         zone = zone__z,
         machine_type = machine__m,
+        boot_disk_type = 'pd-standard', # pd-balanced (cost 2.5x), pd-ssd (cost 4.25x)
         boot_disk_size = disk__d,
         no_boot_disk_auto_delete = None, # Don't delete the instance's boot disk when you delete the VM instance
         subnet = subnet,
@@ -84,14 +87,52 @@ def spawn(name, *, machine__m='e2-micro', image__i='debian-cloud/debian-13', zon
     args['metadata'] = ','.join(f"{k.replace('_','-')}={v}" for k, v in args['metadata'].items())
     args = [f"--{k.replace('_','-')}" if v is None else f"--{k.replace('_','-')}={v}" for k,v in args.items()]    
     gcloud.compute('instances', 'create', name, *args).call()
-    if neg__n:
-        gcloud.compute('network-endpoint-groups', 'update', neg__n, '--zone', zone__z, '--add-endpoint', f'instance={name}').call()
     return out
 
 
 
 @Command()
-async def init_infrastructure(gcloud):
+def neg(*, add__a=[], rem__x=[] ):
+    ''' Add/remove/show instances attached to the network-endpoint-group (load balancer backend)
+
+    Instances will first be added and the NEG.
+    Then, after the backend is healthy, the given instances will be removed.
+
+    Parameters:
+        --add -a [instance_name]
+            Add these instances to the neg.
+        --rem -x [instance_name]
+            Remove these instances from the neg.
+    '''
+    import sys
+    from cli import print
+    from config import backend_name, neg_name, target
+    if not backend_name.v: raise UsageError(f"backend_name is not configured for target {'.'.join(target.v)}")
+    if not neg_name.v: raise UsageError(f"neg_name is not configured for target {'.'.join(target.v)}")
+    gcloud = GCloud(project_id=True)
+    def _health():
+        status = {}
+        for backend in gcloud.compute('backend-services', 'get-health', backend_name.v, '--global', json=True).call('json'):
+            for inst in backend['status'].get('healthStatus',[]):
+                status.setdefault(inst['healthState'], [])
+                status[inst['healthState']].append(inst['instance'].rsplit('/',1)[1])
+        return status
+
+    if not (add__a or rem__x): return _health()
+# Frist add new instances before removing old ones
+    for name in add__a:
+        gcloud.compute('network-endpoint-groups', 'update', neg_name.v, '--zone', gcloud.zone, '--add-endpoint', f'instance={name}').say().call()
+    print("Waiting for healty servers.",end='')
+    while not (set(_health().get('HEALTHY',[])) - set(rem__x)):
+        print('.', end='')
+        sys.stdout.flush()
+    for name in rem__x:
+        gcloud.compute('network-endpoint-groups', 'update', neg_name.v, '--zone', gcloud.zone, '--remove-endpoint', f'instance={name}').say().call()
+
+
+
+@Command()
+async def init_infrastructure():
     ''' This only needs to be called once to initialize a new GCP project
     '''
     gcloud = GCloud(project_id=True)
@@ -282,7 +323,7 @@ def roles(user__u=''):
 
 @Venv(ssh)
 @Command()
-def setup(name=None, *, system='cloud', port__p=0, target__t='prod', deploy=False, start=-1, stop=0):
+def setup(name=None, *, system='cloud', port__p=0, deploy=False, start=-1, stop=0):
     ''' Setup an instance so that when it boots up it runs `./cli.py run`
 
     Parameters:
@@ -292,8 +333,6 @@ def setup(name=None, *, system='cloud', port__p=0, target__t='prod', deploy=Fals
             The localhost port that the iap tunnel is on (or will be on).
         --system <name>
             The remote clipy will run with CLIPY_SYSTEM=<name>
-        --target -t <name>
-            The target that the system will run under
         --deploy
             Set start to be the beginning of the code copy action
         --start <int>
@@ -304,6 +343,7 @@ def setup(name=None, *, system='cloud', port__p=0, target__t='prod', deploy=Fals
     from libclipy.tools.git import Git
     from libclipy.core.errors import CmdError
     from cli import env_prefix, project_root
+    from config import target
     gcloud = GCloud(project_id=True)
     while True: # We need to logout and log back in after adding the `app` group
         with gcloud.ssh(vm_name=name, port=port__p) as ssh:
@@ -336,7 +376,7 @@ def setup(name=None, *, system='cloud', port__p=0, target__t='prod', deploy=Fals
                 ssh.cmd('sudo mv /usr/local/bin/uv /usr/local/bin/_uv').say().call()
                 _write_file(ssh, '/usr/local/bin/uv', '#!/bin/sh', 'export UV_TOOL_DIR="/var/opt/uv/tools"', 'export UV_PYTHON_INSTALL_DIR="/var/opt/uv/python"', 'exec /usr/local/bin/_uv "$@"', chmod='755')
             ssh.iap.rsync(chdir=project_root).sync('app', '!local/***', *Git().ls())
-            ssh.cmd(f'app/cli.py -t {target__t} setup --stop {stop} --start {-2 if deploy else start} --git-commit {Git().head_commit()}').env(PYTHONUNBUFFERED=1, **{f'{env_prefix}SYSTEM': system}).say().call(pty=True)
+            ssh.cmd(f"app/cli.py -t {'.'.join(target.v)} setup --stop {stop} --start {-2 if deploy else start} --git-commit {Git().head_commit()} 2>&1 | tee setup.log").env(PYTHONUNBUFFERED=1, **{f'{env_prefix}SYSTEM': system}).say().call(pty=True)
         break
 
 

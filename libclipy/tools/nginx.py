@@ -1,4 +1,4 @@
-import os
+import re
 from pathlib import Path
 from .sys_tool import SysTool
 from cli import ConfigVar, Cmd
@@ -6,15 +6,13 @@ from cli import ConfigVar, Cmd
 
 class Server():
     def __init__(self, **kwargs):
-        kw = dict(name='_', default_server=False, no_cache_headers=False, cert=None, locs=[], proxy_intercept_errors=True, error_codes=[404, 500, 502, 503, 504], root=None)
+        kw = dict(name=None, default_server=False, no_cache_headers=False, cert=None, locs=[], proxy_intercept_errors=True, error_codes=[404, 500, 502, 503, 504], root=None)
         kw['server'] = [
             'rewrite ^(.*)/$ $1/index.html last', # rewrite trailing slashes to index.html
         ]
         kw.update(kwargs)
         for k,v in kw.items(): setattr(self, k, v)
-        if self.cert:
-            from .openssl import OpenSSL
-            OpenSSL().ensure_server_cert(self.nginx.prefix/self.cert, san=[self.name])
+        if not self.name or isinstance(self.name, str): self.name = [self.name or '_']
 
 
     def loc(self, *loc, ws=False):
@@ -32,14 +30,15 @@ class Server():
         ])
 
 
-    def proxy_cache(self, loc, host, zone='default_zone', lines=[]):
+    def proxy_cache(self, loc, host, zone='default_zone', cors_origin='cors_origin', lines=[]):
         if zone not in self.nginx.proxy_cache_zones: self.nginx.proxy_cache_path(zone=zone)
         self.locs.append([loc,
             f'proxy_pass https://{host}/',
             'proxy_ssl_server_name on', # So that nginx passes SNI host upstream
             f'proxy_set_header Host {host}', # So upstream sees the correct host
             'proxy_hide_header Access-Control-Allow-Origin', # so we can override it
-            f'add_header Access-Control-Allow-Origin "https://{self.name}" always', # fonts are always loaded cross-origin by the browser
+            f'add_header Access-Control-Allow-Origin ${cors_origin} always', # fonts are always loaded cross-origin by the browser
+            f'add_header Vary Origin always',
             f'proxy_cache {zone}', # The zone to cache files in
             'proxy_cache_valid 200 302 30d', # status-codes 200 and 302 should be cached for 30 days
             'proxy_cache_use_stale updating error timeout invalid_header', # If the upstream is having a problem then it is ok to serve a stale file
@@ -51,8 +50,8 @@ class Server():
 
 
     def config(self):
-        yield f'listen {self.port}' + ' ssl'*bool(self.cert) + ' default_server'*self.default_server
-        yield f'server_name {self.name}'
+        yield f'listen {self.port}' + ' ssl'*bool(self.cert) + ' default_server'*(self.name == ['_'])
+        if self.name != ['_']: yield f"server_name {' '.join(self.name)}"
         if self.cert: yield from [f'ssl_certificate {self.cert}.pem', f'ssl_certificate_key {self.cert}-key.pem']
         if self.root: yield f'root {self.root}'
         if self.proxy_intercept_errors: yield 'proxy_intercept_errors on'
@@ -87,7 +86,7 @@ class Nginx(SysTool):
 
     def __init__(self, **kwargs):
         from config import local_root
-        self.cfg = dict(workers=1, port=8080, servers=[], no_cache_headers=False, http=[], upstreams={}, max_body_size='128k', proxy_cache_zones=set())
+        self.cfg = dict(workers=1, servers=[], no_cache_headers=False, http=[], upstreams={}, max_body_size='128k', proxy_cache_zones=set())
         self.cfg.update(kwargs)
         self.prefix = local_root.path(Nginx.prefix.v)
         self.prefix.mkdir(parents=True, exist_ok=True)
@@ -118,7 +117,7 @@ class Nginx(SysTool):
 
 
     def http_to_https(self):
-        return self.server(name='_', server=['return 301 https://$host$request_uri'])
+        return self.server(name='_', port='80', error_codes=[], server=['return 301 https://$host$request_uri'])
 
 
     def drop_unkown_hosts(self, **kwargs):
@@ -133,6 +132,12 @@ class Nginx(SysTool):
     def upstream(self, *hosts, name='default_upstream', hash=None):
         if hash == 'user': hash = 'hash $http_authorization consistent'
         self.upstreams[name] = [hash]*bool(hash) + [f'server {host}' for host in hosts]
+
+
+    def cors(self, *names, var_name='cors_origin'):
+        names = [re.escape(n) for n in names]
+        lines = ['default "*"'] if names == ['_'] else ['default ""', f'"~^https://({"|".join(names)})$" $http_origin']
+        self.http.append((f'map $http_origin ${var_name}', lines))
 
 
     def config(self):

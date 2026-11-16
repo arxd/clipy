@@ -62,7 +62,7 @@ def _install_app_service(*, log_file):
 
 def _install_app(*, log_file, **vars):
     for venv in Venv.all(): venv.venv_path() # Build them all now because app:app won't be able to write to core/info.json
-    Cmd('rsync', '-a', '--delete', '--delete-excluded', '--filter', 'P /setup_journal.json', '--chown', 'root:root', '--exclude', '/local', '.', '/opt/app/').sudo().say().call()
+    Cmd('rsync', '-a', '--delete', '--delete-excluded', '--filter', 'P /setup_journal.json', '--chown', 'root:root', '--exclude', '/local', 'app/', '/opt/app/').sudo().say().call() # FIXME: instead of assuming we are in the home directory and using 'app/', use Rsync().cp() and '~/app/', but cp doesn't have --filter and other flags
     readme = ['The app is running as a service `app`:','  $ sudo systemctl status app','',
               'Call `app` for the installed /opt/app/cli.py:','  $ app -h','',
              f"Logs are in {log_file}"]
@@ -73,7 +73,8 @@ def _install_app(*, log_file, **vars):
     Cmd('chmod', '2770', vars['_LOCAL_ROOT']).sudo().call()
     Cmd('chmod', '-x', '/opt/app/cli.py').sudo().call()
     exported = [f"export {(env_prefix+k[1:] if k.startswith('_') else k)}={v!r}" for k,v in vars.items()]
-    write_root_file('/usr/local/bin/app', '#!/bin/sh', *exported, 'exec sudo -E -u app -g app python3 /opt/app/cli.py "$@"', chmod='755')
+    # cd out of the caller's home dir (unreadable by the app user, but uv searches cwd ancestors for config),  FIXME: find a better way?  uv is unruly
+    write_root_file('/usr/local/bin/app', '#!/bin/sh', *exported, f"cd {vars['_LOCAL_ROOT']!r}", 'exec sudo -E -u app -g app python3 /opt/app/cli.py "$@"', chmod='755')
 
 
 def _setup_log_rotation(*, log_file): # FIXME This can be removed when our app can rotate its own files
@@ -94,7 +95,7 @@ def _useradd(*, home):
 
 
 @Command(system='cloud')
-def setup(*, start=-1, stop=0, git_commit=''):
+def setup(*, start=-1, stop=0, git_commit='', full_upgrade=False):
     ''' Setup this project for the `system` that it is running on.
     
     Parameters:
@@ -102,6 +103,8 @@ def setup(*, start=-1, stop=0, git_commit=''):
             Set the first command to start executing
         --stop
             Stop setting up before this command.  By default, setup all commands.
+        --full-upgrade
+            Perform an apt-get full-upgrade
     '''
     APT_PACKAGES = 'curl libaio1t64 nginx certbot python3-certbot-nginx'.split(' ')
     vars = dict(_TARGET='.'.join(target.v), _SYSTEM=system.v, _LOCAL_ROOT='/var/opt/app', _VENV_ROOT='/var/opt/app/.python', UV_CACHE_DIR='/var/opt/app/.uv', PYTHONUNBUFFERED=1)
@@ -109,13 +112,13 @@ def setup(*, start=-1, stop=0, git_commit=''):
     CMDS = [
         (_useradd, {'home':vars['_LOCAL_ROOT']}),
         Cmd('apt-get', 'update').env(DEBIAN_FRONTEND='noninteractive').sudo(),
-        Cmd('apt-get', 'full-upgrade', '-y').env(DEBIAN_FRONTEND='noninteractive').sudo(),
         (_diable_apt_systemd, {}),
         Cmd('apt-get', 'install', '-y', *APT_PACKAGES).env(DEBIAN_FRONTEND='noninteractive').sudo(),
         (_setup_log_rotation, {'log_file':log_file}),
         (_install_app_service, {'log_file':log_file}),
         None,
         Cmd('systemctl', 'stop', 'app').sudo(),
+        full_upgrade and Cmd('apt-get', 'full-upgrade', '-y').env(DEBIAN_FRONTEND='noninteractive').sudo(),
         (_install_app, {'log_file':log_file}|vars),
         Cmd('app', 'pre-run'),
         Cmd('systemctl', 'start', 'app').sudo(),
