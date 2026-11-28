@@ -77,16 +77,23 @@ class _Conditions():
             if action == 'code': keep.append(returncode)
             elif action == 'value': keep.append(value)
             v = None if not keep else keep[0] if len(keep) == 1 else keep
-            if action == 'raise': raise CmdError(keep=v, cmd=cmd, returncode=returncode, **output, **({'msg':value} if value is not None else {}))
+            if action == 'raise':
+                if isinstance(value, Exception): raise value
+                kwargs = {'keep':v, 'cmd':cmd, 'returncode':returncode, **output}
+                if isinstance(value, type) and issubclass(value, Exception): raise value(**kwargs)
+                if value is not None: kwargs['msg'] = str(value)
+                raise CmdError(**kwargs)
             return v
     
     # Find the first matching condition
         for condition, code, value in self.conditions:
-            if isinstance(condition, int):
+            if condition is True: return _do(*code, value)
+            elif isinstance(condition, int) and condition is not False:
                 if condition == returncode: return _do(*code, value)
             elif isinstance(condition, (set, list, tuple)):
-                if returncode in condition: return _do(*code, value)
+                if returncode in condition: return _do(*code, value) 
             elif condition(returncode): return _do(*code, value)
+            else: raise ValueError(f"Invalid condition: {condition}")
 
 
 
@@ -207,14 +214,15 @@ class Cmd():
         '''
         def _build(src, kind):
             if isinstance(kind, Channel): return kind
-            kinds = {None:None, 'pass':None, '':None, 'stdout':subprocess.STDOUT, 'null':subprocess.DEVNULL}
-            chan = Channel(src=src, child_fd=kinds.get(kind, subprocess.PIPE)) # Yes, child_fd has the overloaded job of carrying the popen arg value.  subprocess.PIPE will get replaced with a manually created pipe (below)
             if src == 'stdin' and kind is not None and kind is not False:
                 chan = Write(src=src)
                 chan.child_fd, chan.fd = os.pipe()
                 if kind is not True:
                     chan.send(kind)
                     chan.send(None)
+            else:
+                kinds = {None:None, 'pass':None, '':None, 'stdout':subprocess.STDOUT, 'null':subprocess.DEVNULL}
+                chan = Channel(src=src, child_fd=kinds.get(kind, subprocess.PIPE)) # Yes, child_fd has the overloaded job of carrying the popen arg value.  subprocess.PIPE will get replaced with a manually created pipe (below)
             if src != 'stdin' and chan.child_fd is subprocess.PIPE:
                 p = os.pipe()
                 chan = {'lines':ReadLines, 'bin':ReadBin, 'pickle':ReadPickle, 'buf':Read}[kind](src=src, fd=p[0], child_fd=p[1])
@@ -228,7 +236,6 @@ class Cmd():
 
 
     def _get_conditions(self, fmt, value):
-    # If there has not been any call to `on()` then the final condition is for a zero return code that, by default, does nothing.  It raises on any other returncode
         if not (c:=self._conditions):
             c = _Conditions()
             c.parse(0, fmt or '', value)
@@ -255,6 +262,9 @@ class Cmd():
     def call(self, fmt=None, value=None, *, stdin=None, **kwargs):
         ''' This executes the command and supplies the default case if none of the previously configured (via on()) cases match.
 
+        If there has not been any call to `on()` then `fmt` and `value` are for a successful zero return code, and anything else is ',,raise'.
+        If there have been `on()` calls, then `fmt` and `value` are used when when none of the `on()` clauses matches (the default `fmt` being ',,raise')
+        
         Parameters:
             fmt :str = "stdout,stdin,action"
                 Where stdout/stdin tells you what to do with those streams:
@@ -334,9 +344,12 @@ class Cmd():
         return AsyncIterator(cmd=self, kill=kill, channels=self._channels(**channels))
 
 
-    # FIXME Move this to a better location
     @classmethod
-    def entry_point(self, venv_path, *, pipe=False, **cmd_info):
+    def entry_point(self, venv_path, *, pipe=False, script=None, extra_argv=(), **cmd_info):
+        ''' Build a Cmd that runs `script` (default: entry_point.py) in `venv_path`.
+        The script must call ``libclipy.core.config.bootstrap()`` to receive the config and `cmd_info`.
+        argv is: mm_size mm_fd project_root *extra_argv
+        '''
         from libclipy.core.config import ConfigVar, output
         from .channels import ReadPickle
         from cli import project_root
@@ -345,5 +358,6 @@ class Cmd():
             cmd = ReadPickle(src='cmd', fd=p[0], child_fd=p[1])
             output.for_child(cmd.child_fd)
         mm = Mem(src='mm', data=({var.src_path:var.export() for var in ConfigVar.preserved}, cmd_info))
-        each_args = {} if not pipe else dict(cmd=cmd, mm=mm)
-        return Cmd(venv_path, '-I', project_root/'libclipy'/'core'/'entry_point.py', mm.size, mm.child_fd, project_root), each_args
+        each_args = dict(mm=mm) if not pipe else dict(cmd=cmd, mm=mm)
+        script = script or project_root/'libclipy'/'core'/'entry_point.py'
+        return Cmd(venv_path, '-I', script, mm.size, mm.child_fd, project_root, *extra_argv), each_args

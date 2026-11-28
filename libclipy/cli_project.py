@@ -19,7 +19,7 @@ def new_(project_path, feature__f=[]):
     clipy = Project()
     proj = Project(project_path)
     if proj.git.repo.exists(): raise ValueError(f"Project already exists: {proj}")
-    features = list(set(['cli.grep','cli.workflow']) | set(feature__f))
+    features = list(set(['cli.grep','cli.util']) | set(feature__f))
     clipy.verify_features(features)
     files = clipy.files(*features)
 # Copy files

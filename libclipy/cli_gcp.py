@@ -321,9 +321,9 @@ def roles(user__u=''):
 
 
 
-@Venv(ssh)
-@Command()
-def setup(name=None, *, system='cloud', port__p=0, deploy=False, start=-1, stop=0):
+#@Venv(ssh)
+#@Command()
+def x(name=None, *, system='cloud', port__p=0, deploy=False, start=-1, stop=0):
     ''' Setup an instance so that when it boots up it runs `./cli.py run`
 
     Parameters:
@@ -379,8 +379,56 @@ def setup(name=None, *, system='cloud', port__p=0, deploy=False, start=-1, stop=
             ssh.cmd(f"app/cli.py -t {'.'.join(target.v)} setup --stop {stop} --start {-2 if deploy else start} --git-commit {Git().head_commit()} 2>&1 | tee setup.log").env(PYTHONUNBUFFERED=1, **{f'{env_prefix}SYSTEM': system}).say().call(pty=True)
         break
 
+        def _write_file(ssh, path, *lines, chmod='644', append=False):
+            lines = '\n'.join(lines)
+            ssh.cmd(f"sudo tee{' -a'*append} {path} > /dev/null << 'EOF'\n{lines}\nEOF\n").say().call()
+            if chmod is not None: ssh.cmd(f'sudo chmod {chmod} {path}').say().call()
 
-def _write_file(ssh, path, *lines, chmod='644', append=False):
-    lines = '\n'.join(lines)
-    ssh.cmd(f"sudo tee{' -a'*append} {path} > /dev/null << 'EOF'\n{lines}\nEOF\n").say().call()
-    if chmod is not None: ssh.cmd(f'sudo chmod {chmod} {path}').say().call()
+
+
+@Venv(ssh)
+@Command()
+def setup(name=None, *, system='cloud', port__p=0, start=None, stop=None):
+    ''' Setup an instance so that when it boots up it runs `./cli.py run`
+
+    Parameters:
+        <name>, --name <name>
+            Setup this instance.  Optional if there is already an iap tunnel open and you pass `--port -p`.
+        --port -p <port>
+            The localhost port that the iap tunnel is on (or will be on).
+        --system <name>
+            The remote clipy will run with CLIPY_SYSTEM=<name>
+        --start <int|str>
+            Start running setup commands starting at this index.
+            This can be a named index such as 'deploy'
+        --stop <int|str>
+            Run all setup commands until this one and then stop.
+            This can be a named index such as 'run'
+    '''
+    from libclipy.tools.git import Git
+    from cli import env_prefix, project_root
+    from config import target
+    with GCloud(project_id=True).ssh(vm_name=name, port=port__p) as ssh:
+        if ssh.cmd('sudo test -f /var/opt/app/.local/bin/uv').on([0,1], ',,code').call():
+            ssh.cmd('sudo apt-get install -y rsync').say().call()
+            ssh.cmd('sudo useradd -r -U -s /sbin/nologin -M -d /var/opt/app app').say().call()
+            ssh.cmd('sudo install -d -m 2770 -o root -g app /var/opt/app').say().call()
+            ssh.cmd('curl -LsSf https://astral.sh/uv/install.sh | sudo -u app INSTALLER_NO_MODIFY_PATH=1 sh').say().call()
+    # Stop the service before we start messing with stuff
+        ssh.cmd("sudo systemctl stop 'app-*.service'").say().on(0).call('')
+    # Copy the project
+        ssh.iap.rsync(chdir=project_root).sync('/opt/app', *Git().ls(), chown='app:app')
+        env = ' '.join(f'{env_prefix}{k}={v}' for k,v in dict(
+            PYTHONUNBUFFERED = 1,
+            SYSTEM = system,
+            UV_CMD = '/var/opt/app/.local/bin/uv',
+            LOCAL_ROOT = '/var/opt/app',
+        ).items())
+    # Build venvs as app user so that any supply-chain attacks don't run as root (and secrets have not been copied yet).
+    # Change directory so uv doesn't look for uv.toml in the setup-user's home.
+        if ssh.cmd(f"sudo -H -u app {env} bash -c 'cd /var/opt/app && /opt/app/cli.py -t {'.'.join(target.v)} util venv'").say().on([0,1],',,code').call():
+            ssh.iap.rsync(chdir=project_root).cp(':/opt/app/libclipy/core/info.json', 'libclipy/core/info.json').say().call()
+    # Copy secrets now
+    # Run setup as root
+        setup_args = [f'--git-commit {Git().head_commit()}'] + [f'--start {start}']*(start is not None) + [f'--stop {stop}']*(stop is not None)
+        ssh.cmd(f"sudo -H {env} bash -o pipefail -c 'cd /var/opt/app && /opt/app/cli.py -t {'.'.join(target.v)} setup {' '.join(setup_args)} 2>&1 | tee setup.log'").say().call()

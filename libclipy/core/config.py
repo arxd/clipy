@@ -1,4 +1,4 @@
-import contextvars, os, sys, inspect, importlib, traceback, pickle
+import contextvars, os, sys, inspect, importlib, traceback, pickle, json
 from pathlib import Path
 
 UNSET = type('UNSET', tuple(),{'__repr__':lambda _: '-', '__bool__':lambda _: False, '__reduce__':lambda _:'UNSET'})()
@@ -12,6 +12,45 @@ def config_for_target(target, *var_paths):
     if not var_paths: return all
     all = tuple(all[k] for k in var_paths)
     return all[0] if len(all) == 1 else all
+
+
+
+def bootstrap():
+    ''' Shared start-up for processes launched by ``Cmd.entry_point()``.
+
+    Reads the pickled ``(config_data, cmd_info)`` from the shared memory given by ``sys.argv[1:3]``,
+    runs the config targets to set up the config vars, and sets up logging.  Returns ``cmd_info``.
+
+    Configuration in three steps:
+        1) parent/env changes things
+        2) targets change defaults
+        3) final changes things
+    '''
+    import logging, mmap
+# Set logging class early so top-level getLogger() calls during imports use our logger
+    from libclipy.core.logger import ClipyLogger, ClipyLogFilter
+    logging.setLoggerClass(ClipyLogger)
+# Read our input from shared memory
+    mm_size, mm_fd = map(int, sys.argv[1:3])
+    mm = mmap.mmap(mm_fd, mm_size)
+    config_data, cmd_info = pickle.loads(mm[:mm_size])
+    mm.close()
+    os.close(mm_fd)
+# 1)
+    import config # Make sure the targets are registered
+    for k,v in config_data.items(): ConfigVar.set_by_name(k,v)
+# 2)
+    ConfigVar.lock = True
+    ConfigVar.preserve = False
+    for t in target.v: Target.call(t)
+# 3)
+    ConfigVar.lock = False
+    Target.call('final')
+    ConfigVar.preserve = True
+# With the configured verbosity we can now finish setting up logging
+    logging.getLogger().setLevel((11 if verbosity.v > 0 else 20)-verbosity.v)
+    ClipyLogFilter.filter_logs().stderr('{lvl} {message}{names} {rloc} {obj}')
+    return cmd_info
 
 
 
@@ -65,6 +104,11 @@ class ConfigVar():
 
     It stores meta data like documentation and source file location for printing documentation about config variables.
     '''
+    _cast_fns = {
+        'json':lambda x: json.loads(x) if isinstance(x,str) else x,
+        'split':lambda x: x.split() if isinstance(x,str) else list(x),
+    }
+
     preserved = set()
     preserve = True # Changes made while this is True will be added to the preserved set and sent to sub-commands
     lock = False # When this is true changes only change the default value.  This is used when running config.py targets (excluding final) so that env-vars and parent-command preserved values take precedence.
@@ -95,7 +139,7 @@ class ConfigVar():
         name_doc = name.split(' ',1)
         self.name = name_doc[0]
         self.doc = name_doc[1] if len(name_doc) == 2 else ''
-        self.cast = cast or (lambda x: x)
+        self.cast = ConfigVar._cast_fns[cast] if isinstance(cast, str) else (cast or (lambda x: x))
         self._export = export
         # python3.13 broke Path pickle across python versions
         if self._export is None: self._export = str if isinstance(cast, type) and issubclass(cast, Path) else lambda x: x
@@ -154,9 +198,11 @@ class ConfigVar():
     @property
     def v(self):
         try:
-            return self.cvar.get()
+            v = self.cvar.get()
         except LookupError:
-            return self.default
+            v = self.default
+        return v.computed_value() if hasattr(v, 'computed_value') else v
+    
     
     @v.setter
     def v(self, value):
@@ -197,16 +243,17 @@ def target(v='local'):
     return v.split('.') if isinstance(v, str) else v
 
 
+
 class Output(ConfigVar):
     format_codes = ('str', 'pretty', 'json', 'base64', 'bin')
 
-    @classmethod
     def cast(self, v):
         if not isinstance(v, int) and v not in Output.format_codes:
             from .errors import UsageError
             from .pretty import CLR
             raise UsageError(f"Invalid output format code: {CLR.r}{v}{CLR.x}\nMust be one of: {CLR.y}{' '.join(Output.format_codes)}{CLR.x}")
         return v
+
 
     def __call__(self, value):
         code = self.v
@@ -276,9 +323,7 @@ class Output(ConfigVar):
             value.__cause__ = None
         return pickle.dumps(value, protocol=5)
 
-
-
-output = Output("output How should we format the command's output?", default='pretty', cast=Output.cast)
+output = Output("output How should we format the command's output?", default='pretty')
 verbosity = ConfigVar("verbosity Bump the verbosity positive or negative", default=0, cast=int)
 system = ConfigVar('system The system environment where we are running cli.py', default='dev')
 

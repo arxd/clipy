@@ -64,7 +64,7 @@ class CommandDfn(type):
     def get_venv(self, system=None):
         if system is None:
             from ..config import system as s
-            system = {s.v}
+            system = [s.v]
         for v in self.venv:
             if v.for_system(system): return v
         import sys
@@ -76,7 +76,7 @@ class CommandDfn(type):
 
     @property
     def bin_path(self):
-        return self.get_venv().venv_path('bin')
+        return self.get_venv().venv_path / 'bin'
 
 
     def sub_commands(self, *, prefix='', system=None):

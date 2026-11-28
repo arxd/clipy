@@ -15,82 +15,27 @@
     "web",
     "openssl",
     "docs",
+    "setup_system",
     "cli.grep",
     "cli.testing",
     "cli.install",
-    "cli.workflow",
+    "cli.util",
     "cli.lifecycle",
     "cli.gcp",
     "cli.web",
     "cli.config"
   ],
   "venvs": {
-    "251b9a698f6e478b8abd62cf71e6ff7f59023969": {
-      "folder": "812c0cb1a2f5a8437b6524cb4d1b868f",
-      "req": [
-        "wcwidth==0.9.1"
+    "1c005ac6db2cc199fbaab2556baed73eeb72461f": {
+      "dev": [
+        "wcwidth==0.9.5"
+      ],
+      "cloud": [
+        "wcwidth==0.9.5"
       ]
     },
-    "5d9310337928eb181ee279bfcc85c9edbe205415": {
-      "folder": "f1e3de2586aa4f369f66d1317ce15fd6",
-      "req": [
-        "alabaster==0.7.16",
-        "babel==2.18.0",
-        "certifi==2026.7.22",
-        "charset-normalizer==3.5.2",
-        "docutils==0.21.2",
-        "idna==3.20",
-        "imagesize==1.5.0",
-        "importlib-metadata==8.7.1",
-        "jinja2==3.1.6",
-        "markdown-it-py==3.0.0",
-        "markupsafe==3.0.4",
-        "mdit-py-plugins==0.4.2",
-        "mdurl==0.1.2",
-        "myst-parser==3.0.1",
-        "packaging==26.3",
-        "pygments==2.21.0",
-        "pyyaml==6.0.3",
-        "requests==2.32.5",
-        "snowballstemmer==3.1.1",
-        "sphinx==7.4.7",
-        "sphinx-markdown-builder==0.6.11",
-        "sphinx-rtd-theme==3.1.0",
-        "sphinxcontrib-applehelp==2.0.0",
-        "sphinxcontrib-devhelp==2.0.0",
-        "sphinxcontrib-htmlhelp==2.1.0",
-        "sphinxcontrib-jquery==4.1",
-        "sphinxcontrib-jsmath==1.0.1",
-        "sphinxcontrib-mermaid==1.2.3",
-        "sphinxcontrib-qthelp==2.0.0",
-        "sphinxcontrib-serializinghtml==2.0.0",
-        "tabulate==0.9.0",
-        "tomli==2.4.1",
-        "urllib3==2.6.3",
-        "zipp==3.23.1"
-      ]
-    },
-    "f707c09a860d4daea4e82402cb07ce0f4436f543": {
-      "folder": "fe6468ab7b3909266d08cc04ea8a556d",
-      "req": [
-        "backports-asyncio-runner==1.2.0",
-        "coverage==7.10.7",
-        "exceptiongroup==1.3.1",
-        "iniconfig==2.1.0",
-        "packaging==26.3",
-        "pluggy==1.6.0",
-        "pygments==2.21.0",
-        "pytest==8.4.2",
-        "pytest-asyncio==1.2.0",
-        "pytest-timeout==2.4.0",
-        "tomli==2.4.1",
-        "typing-extensions==4.16.0",
-        "wcwidth==0.9.1"
-      ]
-    },
-    "2e241e65ee237ea5ee14ba9a367cdc813556cf4f": {
-      "folder": "864181cd071c69c6dd0cdd6727158c8f",
-      "req": [
+    "bedf8c08fda497bc399586e647ef2f7c4959deb1": {
+      "dev": [
         "aiohappyeyeballs==2.6.1",
         "aiohttp==3.13.5",
         "aiosignal==1.4.0",
@@ -101,69 +46,88 @@
         "multidict==6.7.1",
         "propcache==0.4.1",
         "typing-extensions==4.16.0",
-        "wcwidth==0.9.1",
+        "wcwidth==0.9.5",
+        "yarl==1.22.0"
+      ],
+      "cloud": [
+        "aiohappyeyeballs==2.6.1",
+        "aiohttp==3.13.5",
+        "aiosignal==1.4.0",
+        "async-timeout==5.0.1",
+        "attrs==26.1.0",
+        "frozenlist==1.8.0",
+        "idna==3.20",
+        "multidict==6.7.1",
+        "propcache==0.4.1",
+        "typing-extensions==4.16.0",
+        "wcwidth==0.9.5",
         "yarl==1.22.0"
       ]
     },
-    "09bf1074488b6de086cd30586f07d36dd5cd8ad7": {
-      "folder": "d814d8f685a0bcedfc52e2e577b7601d",
-      "req": [
+    "218dce889e890eca3a0d451a71f1a047182d4114": {
+      "dev": [
         "bcrypt==5.0.0",
         "cffi==2.0.0",
         "cryptography==50.0.2",
         "invoke==3.0.3",
-        "paramiko==5.0.0",
+        "paramiko==5.1.0",
         "pycparser==2.23",
         "pynacl==1.6.2",
         "typing-extensions==4.16.0",
-        "wcwidth==0.9.2"
-      ]
-    },
-    "f9f81143aa2839d1d21ae644c9b4f8269be09bbd": {
-      "folder": "e701bc347e8c84b0db7660b4d67e06ae",
-      "req": [
-        "wcwidth==0.9.2"
-      ]
-    },
-    "2b69d81c7754e3f47a43ab54c1e745750fb39052": {
-      "folder": "3e5343cd21cd75f6bdddc77d1a780ebc",
-      "req": [
+        "wcwidth==0.9.5"
+      ],
+      "cloud": [
         "bcrypt==5.0.0",
         "cffi==2.0.0",
         "cryptography==50.0.2",
         "invoke==3.0.3",
-        "paramiko==5.0.0",
+        "paramiko==5.1.0",
         "pycparser==2.23",
         "pynacl==1.6.2",
         "typing-extensions==4.16.0",
-        "wcwidth==0.9.2"
+        "wcwidth==0.9.5"
       ]
     },
-    "0877496d0825da203a49b0b3858c44d452aa91e1": {
-      "folder": "25158b39098800c25fd2da4c50a02069",
-      "req": [
-        "backports-asyncio-runner==1.2.0",
-        "coverage==7.10.7",
-        "exceptiongroup==1.3.1",
-        "iniconfig==2.1.0",
-        "packaging==26.3",
-        "pluggy==1.6.0",
+    "fe14813726461f46139a5e871828a75d43009bbb": {
+      "dev": [
+        "alabaster==1.0.0",
+        "babel==2.19.0",
+        "certifi==2026.11.20",
+        "charset-normalizer==3.5.3",
+        "docutils==0.22.4",
+        "idna==3.20",
+        "imagesize==2.0.1",
+        "jinja2==3.1.6",
+        "markdown-it-py==4.3.0",
+        "markupsafe==3.0.4",
+        "mdit-py-plugins==0.7.0",
+        "mdurl==0.1.2",
+        "myst-parser==5.2.0",
+        "packaging==26.4",
         "pygments==2.21.0",
-        "pytest==8.4.2",
-        "pytest-asyncio==1.2.0",
-        "pytest-timeout==2.4.0",
-        "tomli==2.5.0",
-        "typing-extensions==4.16.0",
-        "wcwidth==0.9.2"
-      ]
-    },
-    "3923fef1e22d3b2ebe695a4fdfbfb7f57c3c3f6d": {
-      "folder": "ebce5fb0d07ad33e05434a41334e345c",
-      "req": [
+        "pyyaml==6.0.4",
+        "requests==2.34.2",
+        "roman-numerals==4.1.0",
+        "snowballstemmer==3.1.1",
+        "sphinx==9.2.0",
+        "sphinx-markdown-builder==0.6.11",
+        "sphinx-rtd-theme==3.1.0",
+        "sphinxcontrib-applehelp==2.0.0",
+        "sphinxcontrib-devhelp==2.0.0",
+        "sphinxcontrib-htmlhelp==2.1.0",
+        "sphinxcontrib-jquery==4.1",
+        "sphinxcontrib-jsmath==2.0.0",
+        "sphinxcontrib-mermaid==2.1.1",
+        "sphinxcontrib-qthelp==2.0.0",
+        "sphinxcontrib-serializinghtml==2.0.0",
+        "tabulate==0.10.0",
+        "urllib3==2.8.0"
+      ],
+      "cloud": [
         "alabaster==0.7.16",
-        "babel==2.18.0",
-        "certifi==2026.10.23",
-        "charset-normalizer==3.5.2",
+        "babel==2.19.0",
+        "certifi==2026.11.20",
+        "charset-normalizer==3.5.3",
         "docutils==0.21.2",
         "idna==3.20",
         "imagesize==1.5.0",
@@ -196,20 +160,220 @@
         "zipp==3.23.1"
       ]
     },
-    "0e30ce8f926577bd405d8ab6cc11d5e211fb206c": {
-      "folder": "3e0edadc1935a9a7207e9734557f93d5",
-      "req": [
+    "e2b34dd734c88e2e436fa48e1813a80d1485dc05": {
+      "dev": [
+        "backports-asyncio-runner==1.2.0",
+        "coverage==7.10.7",
+        "exceptiongroup==1.3.2",
+        "iniconfig==2.1.0",
+        "packaging==26.3",
+        "pluggy==1.6.0",
+        "pygments==2.21.0",
+        "pytest==8.4.2",
+        "pytest-asyncio==1.2.0",
+        "pytest-timeout==2.4.0",
+        "tomli==2.5.0",
+        "typing-extensions==4.16.0",
+        "wcwidth==0.9.5"
+      ],
+      "cloud": [
+        "backports-asyncio-runner==1.2.0",
+        "coverage==7.10.7",
+        "exceptiongroup==1.3.2",
+        "iniconfig==2.1.0",
+        "packaging==26.3",
+        "pluggy==1.6.0",
+        "pygments==2.21.0",
+        "pytest==8.4.2",
+        "pytest-asyncio==1.2.0",
+        "pytest-timeout==2.4.0",
+        "tomli==2.5.0",
+        "typing-extensions==4.16.0",
+        "wcwidth==0.9.5"
+      ]
+    },
+    "e4afd9bf1f9a48b6d7428e8be35115ae6207a4de": {
+      "dev": [
         "aiohappyeyeballs==2.6.1",
         "aiohttp==3.13.5",
         "aiosignal==1.4.0",
         "async-timeout==5.0.1",
         "attrs==26.1.0",
+        "backports-asyncio-runner==1.2.0",
+        "coverage==7.10.7",
+        "exceptiongroup==1.3.2",
         "frozenlist==1.8.0",
         "idna==3.20",
+        "iniconfig==2.1.0",
         "multidict==6.7.1",
+        "packaging==26.3",
+        "pluggy==1.6.0",
         "propcache==0.4.1",
+        "pygments==2.21.0",
+        "pytest==8.4.2",
+        "pytest-asyncio==1.2.0",
+        "pytest-timeout==2.4.0",
+        "tomli==2.5.0",
         "typing-extensions==4.16.0",
-        "wcwidth==0.9.4",
+        "wcwidth==0.9.5",
+        "yarl==1.22.0"
+      ]
+    },
+    "ce1c94a4604a512522d8c94be09cf4bf9a77cde2": {
+      "dev": [
+        "aiohappyeyeballs==2.6.1",
+        "aiohttp==3.13.5",
+        "aiosignal==1.4.0",
+        "async-timeout==5.0.1",
+        "attrs==26.1.0",
+        "backports-asyncio-runner==1.2.0",
+        "coverage==7.10.7",
+        "exceptiongroup==1.3.2",
+        "frozenlist==1.8.0",
+        "greenlet==3.2.5",
+        "idna==3.20",
+        "iniconfig==2.1.0",
+        "multidict==6.7.1",
+        "packaging==26.3",
+        "playwright==1.60.0",
+        "pluggy==1.6.0",
+        "propcache==0.4.1",
+        "pyee==13.0.1",
+        "pygments==2.21.0",
+        "pytest==8.4.2",
+        "pytest-asyncio==1.2.0",
+        "pytest-timeout==2.4.0",
+        "tomli==2.5.0",
+        "typing-extensions==4.16.0",
+        "wcwidth==0.9.5",
+        "yarl==1.22.0"
+      ]
+    },
+    "04b7c14448d2ffeb34dc7b7fac1b9badd8ea7558": {
+      "dev": [
+        "psycopg==3.2.13",
+        "psycopg-binary==3.2.13",
+        "psycopg-pool==3.2.8",
+        "typing-extensions==4.16.0",
+        "wcwidth==0.9.6"
+      ]
+    },
+    "624a8788f09d5a613e312731e510f104de8659b5": {
+      "dev": [
+        "backports-asyncio-runner==1.2.0",
+        "coverage==7.10.7",
+        "exceptiongroup==1.3.2",
+        "iniconfig==2.1.0",
+        "packaging==26.3",
+        "pluggy==1.6.0",
+        "psycopg==3.2.13",
+        "psycopg-binary==3.2.13",
+        "psycopg-pool==3.2.8",
+        "pygments==2.21.0",
+        "pytest==8.4.2",
+        "pytest-asyncio==1.2.0",
+        "pytest-timeout==2.4.0",
+        "tomli==2.5.0",
+        "typing-extensions==4.16.0",
+        "wcwidth==0.9.6"
+      ]
+    },
+    "bac84213cb857d16f9b3c55eede34b9edbb0c7fb": {
+      "dev": [
+        "aiohappyeyeballs==2.6.1",
+        "aiohttp==3.13.5",
+        "aiosignal==1.4.0",
+        "async-timeout==5.0.1",
+        "attrs==26.1.0",
+        "backports-asyncio-runner==1.2.0",
+        "coverage==7.10.7",
+        "exceptiongroup==1.3.2",
+        "frozenlist==1.8.0",
+        "idna==3.20",
+        "iniconfig==2.1.0",
+        "multidict==6.7.1",
+        "packaging==26.3",
+        "pluggy==1.6.0",
+        "propcache==0.4.1",
+        "psycopg==3.2.13",
+        "psycopg-binary==3.2.13",
+        "psycopg-pool==3.2.8",
+        "pygments==2.21.0",
+        "pytest==8.4.2",
+        "pytest-asyncio==1.2.0",
+        "pytest-timeout==2.4.0",
+        "tomli==2.5.0",
+        "typing-extensions==4.16.0",
+        "wcwidth==0.9.6",
+        "yarl==1.22.0"
+      ]
+    },
+    "d05aec6110d7601f043b4ff0e6cc22b165661226": {
+      "dev": [
+        "aiohappyeyeballs==2.6.1",
+        "aiohttp==3.13.5",
+        "aiosignal==1.4.0",
+        "async-timeout==5.0.1",
+        "attrs==26.1.0",
+        "backports-asyncio-runner==1.2.0",
+        "cffi==2.0.0",
+        "coverage==7.10.7",
+        "cryptography==51.0.1",
+        "exceptiongroup==1.3.2",
+        "frozenlist==1.8.0",
+        "idna==3.20",
+        "iniconfig==2.1.0",
+        "multidict==6.7.1",
+        "packaging==26.3",
+        "pluggy==1.6.0",
+        "propcache==0.4.1",
+        "psycopg==3.2.13",
+        "psycopg-binary==3.2.13",
+        "psycopg-pool==3.2.8",
+        "pycparser==2.23",
+        "pygments==2.21.0",
+        "pytest==8.4.2",
+        "pytest-asyncio==1.2.0",
+        "pytest-timeout==2.4.0",
+        "tomli==2.5.0",
+        "typing-extensions==4.16.0",
+        "wcwidth==0.9.6",
+        "yarl==1.22.0"
+      ]
+    },
+    "970b01849a03d14ac3202be3dff0ec5d8fe2792c": {
+      "dev": [
+        "aiohappyeyeballs==2.6.1",
+        "aiohttp==3.13.5",
+        "aiosignal==1.4.0",
+        "async-timeout==5.0.1",
+        "attrs==26.1.0",
+        "backports-asyncio-runner==1.2.0",
+        "cffi==2.0.0",
+        "coverage==7.10.7",
+        "cryptography==51.0.1",
+        "exceptiongroup==1.3.2",
+        "frozenlist==1.8.0",
+        "greenlet==3.2.5",
+        "idna==3.20",
+        "iniconfig==2.1.0",
+        "multidict==6.7.1",
+        "packaging==26.3",
+        "playwright==1.60.0",
+        "pluggy==1.6.0",
+        "propcache==0.4.1",
+        "psycopg==3.2.13",
+        "psycopg-binary==3.2.13",
+        "psycopg-pool==3.2.8",
+        "pycparser==2.23",
+        "pyee==13.0.1",
+        "pygments==2.21.0",
+        "pytest==8.4.2",
+        "pytest-asyncio==1.2.0",
+        "pytest-timeout==2.4.0",
+        "tomli==2.5.0",
+        "typing-extensions==4.16.0",
+        "wcwidth==0.9.6",
         "yarl==1.22.0"
       ]
     }

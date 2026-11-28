@@ -1,11 +1,14 @@
 # python is executed with -I, so we need to manually add the project root to the path and apply PYTHON* options.
-import sys, os, signal, time, logging
+import sys, os, signal, time
 sys.path.insert(0, sys.argv[3])
 if os.environ.get('PYTHONUNBUFFERED'): sys.stdout.reconfigure(write_through=True)
 
-# Set logging class early so top-level getLogger() calls during imports use our logger
-from libclipy.core.logger import ClipyLogger, ClipyLogFilter
-logging.setLoggerClass(ClipyLogger)
+# Read config from shared memory, apply targets, and set up logging
+from libclipy.core.config import bootstrap, output
+_cmd_info = bootstrap()
+
+from libclipy.core.command.command import Command, Returncode
+from libclipy.core.command.cmd import Exec
 
 # Handle ctl-c SIGINT
 task = None
@@ -22,6 +25,8 @@ def handle_signal(signal, _):
         else:
             raise KeyboardInterrupt()
 signal.signal(signal.SIGINT, handle_signal)
+signal.signal(signal.SIGTERM, handle_signal)
+signal.signal(signal.SIGHUP, handle_signal)
 
 
 def _send_child_results(v):
@@ -35,12 +40,12 @@ def f_generator_async(v, out=None):
     async def _agen():
         async for x in v: (out or output)(x)
     run_coro(_agen())
-    return Command.no_return
+    return Returncode(0)
 
 def f_generator_implicit(v): return f_generator(v, cmd.sub and _send_child_results)
 def f_generator(v, out=None):
     for x in v: (out or output)(x)
-    return Command.no_return
+    return Returncode(0)
 
 # As a tail-call optimization we can do an exec() and reuse-this process for our child call
 def f_async_implicit(v): return f_implicit(run_coro(v))
@@ -80,38 +85,6 @@ def run_coro(coro):
         loop.run_until_complete(loop.shutdown_default_executor())
         loop.close()
 
-
-# Read our input from shared memory
-import mmap, pickle, traceback
-mm_size, mm_fd = map(int, sys.argv[1:3])
-mm = mmap.mmap(mm_fd, mm_size)
-_config_data, _cmd_info = pickle.loads(mm[:mm_size])
-mm.close()
-os.close(mm_fd)
-
-# Configuration in three steps: 1) parent/env changes things 2) targets change defaults 3) final changes things
-from libclipy.core.config import ConfigVar, target, verbosity, output, Target
-import config # Make sure the targets are registered
-# 1)
-for k,v in _config_data.items(): ConfigVar.set_by_name(k,v)
-# 2)
-ConfigVar.lock = True
-ConfigVar.preserve = False
-for t in target.v: Target.call(t)
-# 3)
-ConfigVar.lock = False
-Target.call('final')
-ConfigVar.preserve = True
-
-# With the configured verbosity we can now finish setting up logging
-logging.getLogger().setLevel((11 if verbosity.v > 0 else 20)-verbosity.v)
-ClipyLogFilter.filter_logs().stderr('{lvl} {message}{names} {rloc} {obj}')
-
-
-# Logs from these will be subject to the configured logging preferences
-from libclipy.core.command.command import Command
-from libclipy.core.command.cmd import Exec
-
 try:
     if 'cmd' in _cmd_info:
         cmd, args, kwargs = _cmd_info['cmd']
@@ -125,11 +98,9 @@ try:
 # The handler decides how to get the value/s from cmd_v to output()
     handler = 'f'+'_generator'*cmd.is_generator + '_async'*cmd.is_async + '_implicit'*cmd.is_implicit
     result = globals()[handler](cmd_v)
-    returncode = 0
 # If an exception is thrown then the result becomes the exception
 except BaseException as e:
     result = e
-    returncode = e.returncode if hasattr(e, 'returncode') else 1
 
 # Now either exec or return the returncode
 if isinstance(result, Exec):
@@ -139,6 +110,6 @@ if isinstance(result, Exec):
     atexit._run_exitfuncs()
     result()
 else:
-    if result is not Command.no_return: output(result)
+    if not isinstance(result, Returncode): output(result)
     output.close()
-    sys.exit(returncode)
+    sys.exit(result.returncode if hasattr(result, 'returncode') else int(isinstance(result, BaseException)))

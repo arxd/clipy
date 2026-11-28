@@ -207,7 +207,7 @@ class Write(Channel):
             return
         if self.done: raise ValueError(f"Writing data to closed pipe: {data!r}")
         if isinstance(data, str): data = data.encode('utf8')
-        if not isinstance(data, (bytes, bytearray)): raise ValueError(f"Can't send invalid data: {data!r}")
+        if not isinstance(data, (bytes, bytearray, memoryview)): raise ValueError(f"Can't send invalid data: {data!r}")
         if data and not self.have_data(): self.have_data_to_send()
         self.extend_data(data)
 

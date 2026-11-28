@@ -5,32 +5,54 @@ from libclipy.core.pretty import CLR
 from libclipy.core.command.cmd import Cmd
 
 
-
 class Container():
     ''' A running container
     '''
-    def __init__(self, docker, *args):
+    def __init__(self, docker, *args, env=None, cmd=None, stop_timeout=10):
         self.docker = docker
-        self.args = args
+        self.stop_timeout = stop_timeout
+        env = (x for k,v in (env or {}).items() for x in ('-e', f'{k}={v}'))
+        if cmd is None: cmd = ('tail','-f','/dev/null')
+        if isinstance(cmd, str): cmd = cmd.split()
+        self.args = ('-d', '--init', *env, *args, *cmd)
+
 
     def cmd(self, *args, user=None, pty=False, **kwargs):
         return self.docker.exec(*['-u', user]*bool(user), *['-it']*pty, self.container_id, *args, **kwargs)
+
 
     def cp(self, path_from, path_to):
         _add_hash = lambda x: f'{self.container_id}{x}' if str(x).startswith(':') else x
         self.docker.cp(_add_hash(path_from), _add_hash(path_to)).say().call('null')
 
+
     def __enter__(self):
-        self.container_id = self.docker.run('-d', *self.args, 'tail','-f','/dev/null').call('utf8').strip()
+        self.container_id = self.docker.run(*self.args).call('utf8').strip()
         return self
 
+
     def __exit__(self, *_):
-        self.docker.rm('-f', self.container_id).call('null')
+        try:
+            self.docker.stop('-t', self.stop_timeout, self.container_id).on(True,'null').call()
+        finally:
+            self.docker.rm('-f', self.container_id).on(True,'null').call()
+
+
+
+class RunningContainer(Container):
+    def __init__(self, **kwargs):
+        for k,v in kwargs.items(): setattr(self, k, v)
+    
+    def __enter__(self):
+        return self
+    
+    def __exit__(self, *_):
+        pass
 
 
 
 class Docker(SysTool):
-    sub_commands = ['run', 'rmi', 'volume', 'pull', 'exec', 'stop', 'rm', 'cp', 'tag', 'logs']
+    sub_commands = ['run', 'rmi', 'volume', 'inspect', 'pull', 'exec', 'stop', 'rm', 'cp', 'tag', 'logs']
     version_probe = r'^\D* (?P<v0>\d+)\.(?P<v1>\d+)\.(?P<v2>\d+).*$'
     cmd = ConfigVar('Docker.cmd The path to the docker executable', default='docker')
     version = ConfigVar('Docker.version The desired config version for aws', default='28.0')
@@ -50,12 +72,18 @@ class Docker(SysTool):
         return all
 
 
-    def container(self, *args):
-        return Container(self, *args)
-    
+    def container(self, *args, running_ok=False, name=None, **kwargs):
+        if running_ok and name and (c:=self.inspect(name, '--format', 'json').on(1,'null,null,value',None).on(0,'json,,').call()):
+            if c[0]['State']['Running']:
+                ports = c[0]['NetworkSettings']['Ports']
+                return RunningContainer(docker=self, container_id=c[0]['Id'], port=[p['HostPort'] for ps in ports.values() for p in ps][0])
+        # stale exited container; recreate it
+            self.rm('-f', c[0]['Id']).call('null')
+        return Container(self, *('--name', name)*bool(name), *args, **kwargs)
 
-    def containers(self):
-        return self._json_list('{Names}', 'container', 'ls', '-a', '--format', 'json')
+
+    def containers(self, name=None):
+        return self._json_list('{Names}', 'container', 'ls', '-a', *('--filter', f'name=^/{name}$')*bool(name), '--format', 'json')
     
 
     def volumes(self, search=None):

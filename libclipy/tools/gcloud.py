@@ -17,6 +17,18 @@ def port_closed(port):
         if s.connect_ex(('127.0.0.1', port)): return True
 
 
+
+def apply_gce_metadata_config():
+    import json
+    from urllib.request import Request, urlopen
+    url = 'http://metadata.google.internal/computeMetadata/v1/instance/?recursive=true'
+    metadata = json.loads(urlopen(Request(url, headers={'Metadata-Flavor': 'Google'})).read().decode())
+    print(f'apply_gce_metadata_config: {metadata}')
+
+
+gce_ip = ConfigVar('gce_ip Our internal IP address in the cluster', default='127.0.0.1')
+
+
 class GCloud(SysTool):
     init_defaults = dict(project_id='', zone='')
     sub_commands = ['compute', 'services', 'projects', 'config']

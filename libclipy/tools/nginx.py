@@ -54,7 +54,7 @@ class Server():
         if self.name != ['_']: yield f"server_name {' '.join(self.name)}"
         if self.cert: yield from [f'ssl_certificate {self.cert}.pem', f'ssl_certificate_key {self.cert}-key.pem']
         if self.root: yield f'root {self.root}'
-        if self.proxy_intercept_errors: yield 'proxy_intercept_errors on'
+        if self.error_codes: yield 'proxy_intercept_errors on'
         if self.no_cache_headers: yield from [
             'open_file_cache off',
             'add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0" always',

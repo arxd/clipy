@@ -5,6 +5,11 @@ from ..errors import UnknownKey, NotBool, MissingArgument, ExtraArguments, Unkno
 from .cmd import Cmd
 
 
+class Returncode():
+    def __init__(self, returncode):
+        self.returncode = returncode
+
+
 class Command():
     ''' This represents a possible entry point of the project.
 
@@ -17,8 +22,6 @@ class Command():
 
     While not listed as a metaclass, subclasses of `Command` will have a type of `CommandDfn`.
     '''
-    no_return = type('None', tuple(), {'__repr__':lambda _:'No Return', '__bool__':lambda _:False, '__reduce__':lambda _:(getattr, (Command, 'no_return'))})()
-
 
     @staticmethod
     def _unpickle(path):
@@ -99,7 +102,7 @@ class Command():
         ''' Call the command synchronously
         '''
         r = list(self.each(*args, **kwargs))
-        if len(r) == 0: return Command.no_return
+        if len(r) == 0: return Returncode(0)
         return r[0] if len(r) == 1 else tuple(r)
 
     
@@ -107,7 +110,7 @@ class Command():
         ''' Call the command asynchronously
         '''
         r = [x async for x in self.each_async(*args, **kwargs)]
-        if len(r) == 0: return Command.no_return
+        if len(r) == 0: return Returncode(0)
         return r[0] if len(r) == 1 else tuple(r)
 
 
@@ -122,7 +125,7 @@ class Command():
         import asyncio
         # This might take a long time if it needs to create a new virtual environment.
         # to_thread (unlike loop.run_in_executor) copies our contextvars, which is where every ConfigVar value lives
-        venv_path = await asyncio.to_thread(type(self).get_venv().venv_path, 'bin/python')
+        venv_path = await asyncio.to_thread(lambda p:type(self).get_venv().venv_path/p, 'bin/python')
         cmd, each_args = Cmd.entry_point(venv_path, pipe=True, cmd=(self, args, kwargs))
         try:
             agen = cmd.each_async(**each_args, kill=signal.SIGINT)

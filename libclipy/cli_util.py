@@ -3,8 +3,16 @@ from libclipy.core.pretty import CLR
 
 codes = ConfigVar('codes The definition of different workflow codes and their files')
 
+
+@Command('.cli_util')
+def util():
+    ''' Project utility functions
+    '''
+
+
+
 @Command()
-def workflow(code='', /, *, list__l=False):
+def show(code='', /, *, list__l=False):
     ''' Edit vscode settings to hide visually distracting files.
 
     Parameters:
@@ -48,10 +56,37 @@ def workflow(code='', /, *, list__l=False):
 def venv():
     ''' Setup/clean python environments
 
-    FIXME clean out old venv cruft from .python and info.json
-    FIMXE ability to clean out lockfile info from info.json for package upgrade
+    FIXME ability to clean out lockfile info from info.json for package upgrade
     '''
+    import shutil
     from libclipy.core.venv import Venv
-    for venv in Venv.all(): venv.venv_path()
+    from libclipy.core.command.command import Returncode
+    old_venvs = Venv.get_info_venvs()
+    venvs = list(Venv.all())
+# Set them all up (for this system)
+    for venv in venvs: venv.venv_path
+# Clean up old directories
+    venv_hashes = [v.hash for v in venvs]
+    for d in Venv.get_root().iterdir():
+        if d.name in venv_hashes: continue
+        print(f"Remove old venv: {d}")
+        shutil.rmtree(d)
+# Clean up old hashes in info.json
+    new_venvs = {k:v for k,v in Venv.get_info_venvs().items() if k in venv_hashes}
+    if new_venvs != old_venvs:
+        print(f"Updating info.json")
+        Venv.set_info_venvs(new_venvs)
+    return Returncode(new_venvs != old_venvs)
+
+
+
+@Command()
+def config(*vars):
+    ''' Show the given config vars.
     
-    
+    If none are given then show all config vars in config.py
+    '''
+    import config, cli
+    cli_vars = ['name', 'version', 'project_root', 'env_prefix']
+    if not vars: vars = [k for k in dir(config) if isinstance(getattr(config, k), ConfigVar)] + cli_vars
+    return {k:getattr(cli, k) if k in cli_vars else ConfigVar.get_by_name(k).export() for k in vars}

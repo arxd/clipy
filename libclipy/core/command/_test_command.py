@@ -1,5 +1,5 @@
 import pytest, asyncio
-from .command import Command
+from .command import Command, Returncode
 from ..venv import Venv
 from ..errors import *
 from .param import Param, ParamType
@@ -537,14 +537,14 @@ def test_implicit_generator_async_raise():
 
 def test_implicit_generator_call():
     ''' Calling a generator can return zero or more results '''
-    assert(implicit_generator_cmd().bind_cli('0','upper')() == Command.no_return)
+    assert(isinstance(implicit_generator_cmd().bind_cli('0','upper')(), Returncode))
     assert(implicit_generator_cmd().bind_cli('1','upper')() == 'ZERO')
     assert(implicit_generator_cmd().bind_cli('2','upper')() == ('ZERO','ONE'))
 
 
 def test_implicit_generator_async_call():
     ''' Calling a generator can return zero or more results (async)'''
-    assert(implicit_generator_async_cmd().bind_cli('0','upper')() == Command.no_return)
+    assert(isinstance(implicit_generator_async_cmd().bind_cli('0','upper')(), Returncode))
     assert(implicit_generator_async_cmd().bind_cli('1','upper')() == 'ZERO')
     assert(implicit_generator_async_cmd().bind_cli('2','upper')() == ('ZERO','ONE'))
 
@@ -612,7 +612,7 @@ async def chatty_generator_cmd(loops:int, _size:int=100000):
 async def test_each_async_call():
     ''' call_async() collects each_async() the same way __call__() collects each() '''
     assert(await async_fn().bind_cli('3').call_async() == '3')
-    assert(await implicit_generator_cmd().bind_cli('0','upper').call_async() == Command.no_return)
+    assert(isinstance(await implicit_generator_cmd().bind_cli('0','upper').call_async(), Returncode))
     assert(await implicit_generator_cmd().bind_cli('1','upper').call_async() == 'ZERO')
     assert(await implicit_generator_cmd().bind_cli('2','upper').call_async() == ('ZERO','ONE'))
 

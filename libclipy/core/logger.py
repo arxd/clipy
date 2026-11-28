@@ -1,19 +1,23 @@
 import logging, re, json, sys, os
-from .pretty import Text, CLR, print, Table, Pretty
+from .pretty import Text, CLR, Table, Pretty, print
 
 class ClipyLogger(logging.Logger):
     ''' This is set as the default Logger class in cli.py
     '''
-    def __init__(self, name):
+    def __init__(self, name, *tags):
         super().__init__(name)
-        self.default_tags = set()
+        self.default_tags = set(tags)
 
+    def derived(self, *tags):
+        child = type(self)(self.name, *(set(tags) | self.default_tags))
+        child.parent = self
+        return child
 
     def __call__(self, *msg, v=0, exc_info=None, stacklevel=0, stack_info=False, name=None, **extra):
         tags = set(extra.get('tags',[])) | self.default_tags
         levelno = (30 if 'warn' in tags else 40 if 'error' in tags else 20 if v <= 0 else 11) - v
         if tags: extra['tags'] = list(tags)
-        self.log(levelno, str(Text(*msg)), exc_info=exc_info, stack_info=stack_info, stacklevel=stacklevel+2, extra=extra)
+        self.log(levelno, ' '.join(map(str, msg)), exc_info=exc_info, stack_info=stack_info, stacklevel=stacklevel+2, extra=extra)
 
 
 
@@ -29,8 +33,7 @@ class ClipyFormatter(logging.Formatter):
         if obj := r.__dict__.get('obj'):
             r.obj = self.format_obj(obj)
         else:
-            r.obj = ''
-        
+            r.obj = ''   
         if r.levelno >= 40: r.msg = f"{CLR.r}{r.msg}{CLR.x}"
         elif r.levelno >= 30: r.msg = f"{CLR.y}{r.msg}{CLR.x}"
         elif r.levelno > 20: r.msg = f"{CLR.w}{r.msg}{CLR.x}"

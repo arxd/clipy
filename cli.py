@@ -4,7 +4,7 @@ from pathlib import Path
 
 # Program constants
 name = 'clipy'
-version = '1.3.4'
+version = '1.4.0'
 env_prefix = 'CLIPY_'
 project_root = Path(sys.modules['cli' if 'cli' in sys.modules else '__main__'].__file__).resolve().parent
 
@@ -14,12 +14,12 @@ if __name__ == '__main__':
     from libclipy.core.config import set_env_vars
     set_env_vars(env_prefix)
     
-from libclipy.core.command.command import Command
+from libclipy.core.command.command import Command, Returncode
 from libclipy.core.venv import Venv
 from libclipy.core.command.cmd import Cmd
 
 @Venv(python="3.9", req='wcwidth')
-@Command('libclipy.cli_install', 'libclipy.cli_config', 'libclipy.cli_lifecycle', 'libclipy.tools.nvm::nvm', 'libclipy.cli_gcp::gcp', 'libclipy.cli_project', 'libclipy.cli_web', 'libclipy.cli_grep', 'libclipy.cli_workflow', 'libclipy.cli_docs::docs', 'libclipy.cli_testing', sub_required=False)
+@Command('libclipy.cli_install', 'libclipy.cli_sql::sql', 'libclipy.cli_lifecycle', 'libclipy.tools.nvm::nvm', 'libclipy.cli_gcp::gcp', 'libclipy.cli_project', 'libclipy.cli_nginx', 'libclipy.cli_grep', 'libclipy.cli_util::util', 'libclipy.cli_docs::docs', 'libclipy.cli_testing', 'libclipy.lib.vault.cli::vault', sub_required=False)
 def main(*, _sub_cmd, version=False, target__t=None, verbose__v=False, quiet__q=False, format__f=None):
     ''' The universal command line interface for all functionality contained in this project.
 
