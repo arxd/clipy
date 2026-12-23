@@ -46,10 +46,11 @@ class Project():
         self.info_path.write_text(json.dumps(self._info, ensure_ascii=False, indent=2), encoding='utf8')
 
     
-    def copy_to(self, path, proj):
+    def copy_to(self, path, proj, *, overwrite=True):
         ''' Copy a file `path` from this (clipy) project to `proj`.
         '''
         dest = proj.file(path)
+        if dest.exists() and not overwrite: return
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(self.file(path), dest)
 
@@ -65,7 +66,6 @@ class Project():
             def _exclude(f):
                 if f.name.startswith('_test'): return True
                 if f.name == 'info.json': return True
-                if f.is_relative_to(Path('libclipy/core/dep')): return True
             yield from [f for f in clipy.git.ls('libclipy/core') if not _exclude(f)]
         elif feature == 'web':
             yield from [f for f in clipy.git.ls('web')]
@@ -78,10 +78,13 @@ class Project():
         elif feature == 'docs':
             yield from [f"docs/{f}" for f in ['_static/.gitkeep','_static/favicon.png','issues.rst.tmpl','conf.py','ext/markdown_mermaid.py']]
             yield f'libclipy/cli_docs.py'
-        elif feature.startswith('lib.'):
-            yield f'libclipy/{feature[4:]}.py'
         elif feature.startswith('cli.'):
             yield f'libclipy/cli_{feature[4:]}.py'
+        elif feature.startswith('lib.'):
+            if clipy.file(f'libclipy/lib/{feature[4:]}').is_dir():
+                yield from [f for f in clipy.git.ls(f'libclipy/lib/{feature[4:]}') if not f.name.startswith('_test')]
+            else:
+                yield f'libclipy/lib/{feature[4:]}.py'
         elif not clipy.file(f'libclipy/tools/{feature}.py').exists():
             raise ValueError(f"Unknown Feature: {feature}")
         else:

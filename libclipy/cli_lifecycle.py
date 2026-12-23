@@ -4,7 +4,7 @@ from config import system, target
 from pathlib import Path
 from libclipy.core.venv import Venv
 from libclipy.core.errors import CmdError
-from .setup_system import SetupSystem, diable_apt_systemd, log_rotation, install_run_service, freeze_app_source
+from libclipy.lib.setup_system import SetupSystem, diable_apt_systemd, log_rotation, install_run_service, freeze_app_source
 
 
 

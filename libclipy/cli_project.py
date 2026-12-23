@@ -6,7 +6,7 @@ from .project import Project
 
 
 @Command()
-def new_(project_path, feature__f=[]):
+def new_(project_path=None, feature__f=[]):
     ''' Create a new project
 
     Parameters:
@@ -17,15 +17,18 @@ def new_(project_path, feature__f=[]):
     '''
     from libclipy.tools.sed import Sed
     clipy = Project()
-    proj = Project(project_path)
-    if proj.git.repo.exists(): raise ValueError(f"Project already exists: {proj}")
+    proj = Project(project_path or Path('.'))
+    if exists:=proj.git.repo.exists():
+        if proj.info_path.exists(): raise ValueError(f"Project already exists: {proj}")
+        print(f"Initialize foreign project: {proj}")
+    
     features = list(set(['cli.grep','cli.util']) | set(feature__f))
     clipy.verify_features(features)
     files = clipy.files(*features)
 # Copy files
-    proj.git.repo.mkdir()
+    if not exists: proj.git.repo.mkdir()
     for f in files: clipy.copy_to(f, proj)
-    for f in ['README.rst.tmpl', 'config.py', '.gitignore']: clipy.copy_to(f, proj)
+    for f in ['README.rst.tmpl', 'config.py', '.gitignore']: clipy.copy_to(f, proj, overwrite=False)
 # Edit files
     name = proj.git.repo.name
     sed = Sed()
@@ -37,9 +40,10 @@ def new_(project_path, feature__f=[]):
     proj._info = {'version':version, 'features':features}
     proj.set_info(hashes={str(f):clipy.hash(f) for f in files}, venvs={})
 # Init git
-    proj.git('init', '-b', 'main').call()
-    proj.git('add', '.').call()
-    proj.git('commit', '-m', 'Boilerplate clipy code').call()
+    if not exists:
+        proj.git('init', '-b', 'main').call()
+        proj.git('add', '.').call()
+        proj.git('commit', '-m', 'Boilerplate clipy code').call()
 # Add it to Projects
     Project.lookup(str(proj))
 
