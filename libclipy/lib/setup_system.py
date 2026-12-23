@@ -21,7 +21,7 @@ class SetupSystem():
 
 
     def save(self):
-        self.path.write_text(json.dumps(self.info))
+        self.path.write_text(json.dumps(self.info, indent=2)+'\n')
 
 
     def setup(self, start, stop, commit, *cmds):
@@ -57,41 +57,34 @@ def write_file(path, *lines, chmod='644', mode='w'):
 
 
 
-def log_rotation(**files):
-    for name, path in files.items():
-        lines = [f"{path} {{", 'size 4096k', 'rotate 32', 'compress', 'delaycompress', 'dateext', 'dateformat .%Y-%m-%d-%H%M',
-                'postrotate', f'kill -USR1 $(cat /var/run/{name}.pid) >/dev/null 2>&1 || true', 'endscript', '}']
-        write_file(f'/etc/logrotate.d/{name}', *lines)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('')
-
-
-
 def diable_apt_systemd():
     write_file('/usr/sbin/policy-rc.d', '#!/bin/sh', 'exit 101', chmod='755')
 
 
 
-def install_run_service(*, local_root):
-    log = local_root.path('stdout.log')
-    lines = [
-        '[Unit]', 'Description=App Service', 'After=network.target',
-        '', '[Service]', 'ExecStart=/usr/local/bin/app run', 'TimeoutStopSec=15s', 'Restart=always',
-        f"StandardOutput=truncate:{log}", f"StandardError=truncate:{log}", 
-        '', '[Install]', 'WantedBy=multi-user.target'
-    ]
-    write_file('/etc/systemd/system/app-run.service', *lines)
+def install_run_service():
+    log = local_root.path('logs/app-run.log', ensure=True)
+    write_file('/etc/systemd/system/app-run.service',
+        '[Unit]', 'Description=App Service', 'After=network.target', '',
+        '[Service]', 'ExecStart=/usr/local/bin/app run', 'TimeoutStopSec=15s', 'Restart=always',
+            f"StandardOutput=truncate:{log}", f"StandardError=truncate:{log}", '',
+        '[Install]', 'WantedBy=multi-user.target'
+    )
     Cmd('systemctl', 'daemon-reload').say().call()
     Cmd('systemctl', 'enable', 'app-run.service').say().call()
+# Rotate logs
+    write_file(f'/etc/logrotate.d/app-run',
+        f"{log} {{", 'size 4096k', 'rotate 32', 'compress', 'delaycompress', 'dateext', 'dateformat .%Y-%m-%d-%H%M', '}',
+    )
+    log.write_text('')
 
 
 
 def freeze_app_source(**env):
     # FIXME : Do different python versions (pyenvs) have compatable bytecode?
-    Cmd(main.bin_path/'python', '-m', 'compileall', '-q', '-j', '0', '/opt/app').say().call()
-    Cmd('chown', '-R', 'root:app', '/opt/app').say().call()
-    Cmd('chmod', '-R', 'u=rX,g=rX,o=', '/opt/app').say().call()
+    Cmd(main.bin_path/'python', '-m', 'compileall', '-q', '-j', '0', '/home/app/src').say().call()
+    Cmd('chown', '-R', 'root:app', '/home/app/src').say().call()
+    Cmd('chmod', '-R', 'u=rX,g=rX,o=', '/home/app/src').say().call()
     env['PYTHONDONTWRITEBYTECODE'] = 1
     env = ' '.join(f"{env_prefix[:-1]*k.startswith('_')}{k}={v}" for k,v in env.items())
-    write_file('/usr/local/bin/app', '#!/bin/sh', f'exec sudo {env} python3 /opt/app/cli.py "$@"', chmod='755')
-
+    write_file('/usr/local/bin/app', '#!/bin/sh', f'exec sudo {env} python3 /home/app/src/cli.py "$@"', chmod='755')

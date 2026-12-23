@@ -86,23 +86,23 @@ class Nginx(SysTool):
 
     def __init__(self, **kwargs):
         from config import local_root
-        self.cfg = dict(workers=1, servers=[], no_cache_headers=False, http=[], upstreams={}, max_body_size='128k', proxy_cache_zones=set())
+        self.cfg = dict(workers=1, servers=[], user=None, log=None, no_cache_headers=False, http=[], upstreams={}, max_body_size='128k', proxy_cache_zones=set())
         self.cfg.update(kwargs)
         self.prefix = local_root.path(Nginx.prefix.v)
-        self.prefix.mkdir(parents=True, exist_ok=True)
+        (self.prefix/'temp').mkdir(parents=True, exist_ok=True)
         if not (self.prefix/'mime.types').exists():
             import urllib.request
             urllib.request.urlretrieve('https://raw.githubusercontent.com/nginx/nginx/master/conf/mime.types', self.prefix/'mime.types')
         self.http += [
             "log_format dev '[$status] $upstream_response_time $http_host $request'",
-            f'access_log {self.prefix}/nginx.log dev',
+            f"access_log {self.log or self.prefix/'nginx.log'} dev",
             'sendfile on',
             'keepalive_timeout 5',
             'proxy_read_timeout 3600',
             f'client_max_body_size {self.max_body_size}',
             'include mime.types',
             'server_names_hash_bucket_size 64',
-        ] + [f'{x}_temp_path {self.prefix}' for x in ['client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi']]
+        ] + [f"{x}_temp_path {self.prefix/'temp'}" for x in ['client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi']]
 
 
     def proxy_cache_path(self, path=None, zone='default_zone'):
@@ -147,6 +147,7 @@ class Nginx(SysTool):
             f'daemon off',
             f'worker_processes {self.workers}',
             f'pid {self.prefix}/nginx.pid',
+            *(self.user,)*bool(self.user),
             ('events', [
                 'worker_connections 1024',
                 'accept_mutex ' + ('on' if self.workers > 1 else 'off'),

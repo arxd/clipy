@@ -7,6 +7,7 @@ from libclipy.tools.uv import Uv
 from server import ws_url, caps_defs
 uv_cmd = Uv.cmd
 
+hostname = ConfigVar('hostname This is used to create a certificate', default='localhost')
 
 @Target()
 def local():

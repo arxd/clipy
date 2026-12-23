@@ -91,10 +91,10 @@ class OpenSSL(SysTool):
         if (exp:=self.expires(prefix)) and exp.days > 2: return
         ca = Path(OpenSSL.ca.v).expanduser().resolve()
         if not (exp:=self.expires(ca)) or exp.days < OpenSSL.days.v:
-            print("Creating system-wide CA certificate")
+            print(f"Creating system-wide CA certificate.  Expires: {exp}")
             self.cert(prefix=ca, askpass=False, days=OpenSSL.days.v*4, ca=None, cn='localhost-ca', force=True)
             if sys.platform == "darwin":
                 Cmd('sudo','security', 'add-trusted-cert', '-d', '-r', 'trustRoot', '-k', '/Library/Keychains/System.keychain', f'{ca}.pem').say("Enter your password to add the newly created CA certificate to the system's trusted roots").call()
             else:
                 print(f"Manually add this certificate to the set of trusted ca certificates: {ca}.pem") 
-        self.cert(prefix=prefix, askpass=False, days=OpenSSL.days.v, cn=cn, ca=ca, san=san)
+        self.cert(prefix=prefix, force=True, askpass=False, days=OpenSSL.days.v, cn=cn, ca=ca, san=san)

@@ -43,7 +43,7 @@ class Rsync(SysTool):
         self.args += ['-e', f'{ssh} {remote[0]}']
 
 
-    def sync(self, dest, *src, chown=None, delete=True, dry=False, **kwargs):
+    def sync(self, dest, *src, chown=None, sudo=False, delete=True, dry=False, **kwargs):
         ''' Sync the files to the destination.
 
         Note that files cannot be renamed because the destination `dest` is always a folder (so you cannot specify a destination filename)
@@ -60,7 +60,8 @@ class Rsync(SysTool):
                 !logs/***    This will make sure the logs folder will never be deleted (even if it is empty)
         '''
         cmd = []
-        if chown: cmd += ['--rsync-path', 'sudo rsync', '--chown', chown]
+        if chown or sudo: cmd += ['--rsync-path', 'sudo rsync']
+        if chown: cmd += ['--chown', chown]
         if delete: cmd += ['--delete', '--delete-excluded']
         if dry: cmd += ['--dry-run']
     # Build the filter
@@ -91,7 +92,7 @@ class Rsync(SysTool):
         return self.sync(*args, **kwargs)
 
 
-    def cp(self, src, dest, **kwargs):
+    def cp(self, src, dest, *, sudo=False, **kwargs):
         ''' Copy a file or directory to/from a remote location.  Add ':' to the remote location.
 
         Examples of copying a file:
@@ -112,4 +113,4 @@ class Rsync(SysTool):
             
         '''
         _resolve = lambda p: p if p[0] == ':' else (str((self.chdir/Path(p).expanduser()).resolve()) + '/'*p.endswith('/'))
-        return self(*self.args, '--mkpath', _resolve(str(src)), _resolve(str(dest)), **kwargs)
+        return self(*self.args, *('--rsync-path', 'sudo rsync')*sudo, '--mkpath', _resolve(str(src)), _resolve(str(dest)), **kwargs)

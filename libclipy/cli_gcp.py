@@ -1,4 +1,4 @@
-from cli import Command, UsageError, CLR, Cmd, Venv, ConfigVar
+from cli import Command, UsageError, CLR, Cmd, Venv, ConfigVar, name as project_name
 from libclipy.tools.gcloud import GCloud
 from libclipy.core.errors import CmdError
 
@@ -41,7 +41,7 @@ def instance(cmd, name, *args, disk=False):
 
 
 @Command()
-def spawn(name, *, machine__m='e2-micro', image__i='/app', zone__z=None, disk__d='10GB'):
+def spawn(name, *, machine__m='e2-micro', image__i='/app', zone__z=None, disk__d='10GB', subnet__s=''):
     ''' Spawn a new server instance
 
     Parameters:
@@ -55,6 +55,8 @@ def spawn(name, *, machine__m='e2-micro', image__i='/app', zone__z=None, disk__d
             The size of the disk.
         --zone -z <name> | GCloud.default_zone
             The instance is created in this zone. e.g. us-central1-a
+        --subnet -s <name> | ''
+            The subnet name to spawn the instance into.  This is just the suffix.  ``<proj>-subnet`` will be added.
     '''
     gcloud = GCloud(project_id=True)
     if len(img:=image__i.split('/')) == 2:
@@ -62,15 +64,14 @@ def spawn(name, *, machine__m='e2-micro', image__i='/app', zone__z=None, disk__d
     else:
         image = {'source_machine_image':gcloud.compute('machine-images', 'describe', img[0], json=True).call()['selfLink']}
     if zone__z is None: zone__z = gcloud.zone
-    subnet = zone__z.rsplit('-',1)[0]
-    print(f'Creating {CLR.c}{name}.{zone__z}.c.{gcloud.project_id}.internal{CLR.x} in subnet {subnet!r}')    
+    print(f'Creating {CLR.c}{name}.{zone__z}.c.{gcloud.project_id}.internal{CLR.x} in subnet {_subnet_name(subnet__s)!r}')    
     args = dict(
         zone = zone__z,
         machine_type = machine__m,
         boot_disk_type = 'pd-standard', # pd-balanced (cost 2.5x), pd-ssd (cost 4.25x)
         boot_disk_size = disk__d,
         no_boot_disk_auto_delete = None, # Don't delete the instance's boot disk when you delete the VM instance
-        subnet = subnet,
+        subnet = _subnet_name(subnet__s),
         no_can_ip_forward = None, # Can't send/receive packets with an IP address not matching its internal IP
         no_preemptible = None, # Don't create a "spot" instance.
         maintenance_policy = 'MIGRATE', # What to do when the instance needs to move to different physical hardware
@@ -131,19 +132,32 @@ def neg(*, add__a=[], rem__x=[] ):
 
 
 
+def _subnet_name(name, kind='subnet'):
+    return f"{project_name}-{kind}{'-'*bool(name) + name}"
+
+
+
+def _subnet(gcloud, *, region=None, range=1, name=''):
+    region = region or gcloud.region
+    gcloud.compute('networks', 'subnets', 'create', _subnet_name(name), '--network', f'{project_name}-net', '--region', region, f'--range=10.0.{range}.0/24').call()
+    gcloud.compute('routers', 'create', _subnet_name(name, 'router'), '--network', f'{project_name}-net', '--region', region).say().call()
+    gcloud.compute('routers', 'nats', 'create', _subnet_name(name, 'router-nat'), '--router', _subnet_name(name, 'router'), '--region', region, '--auto-allocate-nat-external-ips', '--nat-all-subnet-ip-ranges', '--auto-network-tier=PREMIUM').say().call()
+
+
 @Command()
-async def init_infrastructure():
+def init_infrastructure():
     ''' This only needs to be called once to initialize a new GCP project
     '''
     gcloud = GCloud(project_id=True)
     gcloud.services('enable', 'compute.googleapis.com', 'storage.googleapis.com', 'iap.googleapis.com').say().call()
-    gcloud.compute('networks', 'create', 'default', '--subnet-mode=custom', '--bgp-routing-mode=global').say().call()
-    for i, region in enumerate([gcloud.region, 'us-central1']):
-        gcloud.compute('networks', 'subnets', 'create', region, '--network=default','--region', region, f'--range=10.0.{i+1}.0/24').call()
-        gcloud.compute('routers', 'create', region, '--network=default', '--region', region).say().call()
-        gcloud.compute('routers', 'nats', 'create', region, f'--router={region}','--region', region, '--auto-allocate-nat-external-ips', '--nat-all-subnet-ip-ranges', '--auto-network-tier=PREMIUM').say().call()
-    gcloud.compute('firewall-rules', 'create', 'allow-iap-ssh', '--network=default', '--direction=INGRESS','--action=ALLOW', '--rules=tcp:22', '--source-ranges=35.235.240.0/20').say().call()
-    gcloud.compute('firewall-rules', 'create', 'allow-internal-cross-region', '--network=default', '--direction=INGRESS', '--action=ALLOW', '--rules=all', '--source-ranges=10.0.1.0/24,10.0.2.0/24').say().call()
+# Networking
+    gcloud.compute('networks', 'create', f'{project_name}-net', '--subnet-mode=custom', '--bgp-routing-mode=global').say().call()
+    _subnet(gcloud, project_name)
+    _subnet(gcloud, project_name, region='us-central1', name='ai', range=2)
+# Allow iap access to instances
+    gcloud.compute('firewall-rules', 'create', f'{project_name}-allow-iap-ssh', '--network', f'{project_name}-net', '--direction=INGRESS','--action=ALLOW', '--rules=tcp:22', '--source-ranges=35.235.240.0/20').say().call()
+# Allow the two subnets to talk to each other
+    gcloud.compute('firewall-rules', 'create', f'{project_name}-allow-internal-cross-region', '--network', f'{project_name}-net', '--direction=INGRESS', '--action=ALLOW', '--rules=all', '--source-ranges=10.0.1.0/24,10.0.2.0/24').say().call()
 
 
 
@@ -179,7 +193,7 @@ async def infrastructure(*kinds):
 
 
 @Command()
-async def images(image=None, *, status__s=None, create__c=None, family__f=None):
+async def images(image=None, status__s=None, *, create__c=None, family__f=None):
     ''' Show/Create/Remove disks and images.
 
     Parameters:
@@ -321,74 +335,9 @@ def roles(user__u=''):
 
 
 
-#@Venv(ssh)
-#@Command()
-def x(name=None, *, system='cloud', port__p=0, deploy=False, start=-1, stop=0):
-    ''' Setup an instance so that when it boots up it runs `./cli.py run`
-
-    Parameters:
-        <name>, --name <name>
-            Setup this instance.  Optional if there is already an iap tunnel open and you pass `--port -p`.
-        --port -p <port>
-            The localhost port that the iap tunnel is on (or will be on).
-        --system <name>
-            The remote clipy will run with CLIPY_SYSTEM=<name>
-        --deploy
-            Set start to be the beginning of the code copy action
-        --start <int>
-            Start running setup commands starting at this index
-        --stop <int>
-            Run all setup commands until this one and then stop.
-    '''
-    from libclipy.tools.git import Git
-    from libclipy.core.errors import CmdError
-    from cli import env_prefix, project_root
-    from config import target
-    gcloud = GCloud(project_id=True)
-    while True: # We need to logout and log back in after adding the `app` group
-        with gcloud.ssh(vm_name=name, port=port__p) as ssh:
-            try:
-                ssh.cmd('uv --version').call()
-            except CmdError:
-                ssh.cmd('sudo groupadd -f -r app').say().call()
-                _write_file(ssh, '/usr/local/bin/oslogin_auto_app_group',
-                    "#!/usr/bin/env python3",
-                    "import os, sys, grp, subprocess",
-                    "if not (user:=os.environ.get('PAM_USER')) or user == 'root': sys.exit(0)",
-                    "user_in_group = user in grp.getgrnam('app').gr_mem",
-                    "if os.path.isfile(os.path.join('/var/google-sudoers.d', user)):",
-                    "    if not user_in_group: subprocess.run(['/usr/sbin/usermod','-a','-G','app',user])",
-                    "elif user_in_group: subprocess.run(['/usr/bin/gpasswd','-d',user,'app'])",
-                    chmod = '755',
-                )
-                try:
-                    ssh.cmd('grep oslogin_auto_app_group /etc/pam.d/sshd').call()
-                except CmdError:
-                    #ssh.cmd(f'sudo -E PAM_USER=$USER oslogin_auto_app_group').say().call()
-                    _write_file(ssh, '/etc/pam.d/sshd', '','','session optional pam_exec.so /usr/local/bin/oslogin_auto_app_group', append=True)
-                    continue # Logout and login again
-                ssh.cmd('sudo apt-get install -y rsync').say().call()
-                ssh.cmd('sudo mkdir -p /var/opt/uv/python /var/opt/uv/tools').say().call()
-                ssh.cmd('sudo chown -R root:app /var/opt/uv').call()
-                ssh.cmd('sudo chmod -R 775 /var/opt/uv').call()
-                ssh.cmd('sudo find /var/opt/uv -type d -exec chmod g+s {} +').call() # created files stay owned by the 'app' group
-                ssh.cmd('curl -LsSf https://astral.sh/uv/install.sh | sudo UV_INSTALL_DIR="/usr/local/bin" INSTALLER_NO_MODIFY_PATH=1 sh').say().call()
-                ssh.cmd('sudo mv /usr/local/bin/uv /usr/local/bin/_uv').say().call()
-                _write_file(ssh, '/usr/local/bin/uv', '#!/bin/sh', 'export UV_TOOL_DIR="/var/opt/uv/tools"', 'export UV_PYTHON_INSTALL_DIR="/var/opt/uv/python"', 'exec /usr/local/bin/_uv "$@"', chmod='755')
-            ssh.iap.rsync(chdir=project_root).sync('app', '!local/***', *Git().ls())
-            ssh.cmd(f"app/cli.py -t {'.'.join(target.v)} setup --stop {stop} --start {-2 if deploy else start} --git-commit {Git().head_commit()} 2>&1 | tee setup.log").env(PYTHONUNBUFFERED=1, **{f'{env_prefix}SYSTEM': system}).say().call(pty=True)
-        break
-
-        def _write_file(ssh, path, *lines, chmod='644', append=False):
-            lines = '\n'.join(lines)
-            ssh.cmd(f"sudo tee{' -a'*append} {path} > /dev/null << 'EOF'\n{lines}\nEOF\n").say().call()
-            if chmod is not None: ssh.cmd(f'sudo chmod {chmod} {path}').say().call()
-
-
-
 @Venv(ssh)
 @Command()
-def setup(name=None, *, system='cloud', port__p=0, start=None, stop=None):
+def setup(name=None, *, port__p=0, start=None, stop=None):
     ''' Setup an instance so that when it boots up it runs `./cli.py run`
 
     Parameters:
@@ -396,8 +345,6 @@ def setup(name=None, *, system='cloud', port__p=0, start=None, stop=None):
             Setup this instance.  Optional if there is already an iap tunnel open and you pass `--port -p`.
         --port -p <port>
             The localhost port that the iap tunnel is on (or will be on).
-        --system <name>
-            The remote clipy will run with CLIPY_SYSTEM=<name>
         --start <int|str>
             Start running setup commands starting at this index.
             This can be a named index such as 'deploy'
@@ -409,26 +356,27 @@ def setup(name=None, *, system='cloud', port__p=0, start=None, stop=None):
     from cli import env_prefix, project_root
     from config import target
     with GCloud(project_id=True).ssh(vm_name=name, port=port__p) as ssh:
-        if ssh.cmd('sudo test -f /var/opt/app/.local/bin/uv').on([0,1], ',,code').call():
+        if ssh.cmd('sudo test -f /home/app/.local/bin/uv').on([0,1], ',,code').call():
             ssh.cmd('sudo apt-get install -y rsync').say().call()
-            ssh.cmd('sudo useradd -r -U -s /sbin/nologin -M -d /var/opt/app app').say().call()
-            ssh.cmd('sudo install -d -m 2770 -o root -g app /var/opt/app').say().call()
+            #ssh.cmd('sudo useradd -r -U -s /sbin/nologin -M -d /home/app app').say().call()
+            ssh.cmd('sudo install -d -m 2770 -o root -g app /home/app').say().call()
+            ssh.cmd('sudo install -d -m 2770 -o root -g app /home/app/local').say().call()
             ssh.cmd('curl -LsSf https://astral.sh/uv/install.sh | sudo -u app INSTALLER_NO_MODIFY_PATH=1 sh').say().call()
     # Stop the service before we start messing with stuff
         ssh.cmd("sudo systemctl stop 'app-*.service'").say().on(0).call('')
     # Copy the project
-        ssh.iap.rsync(chdir=project_root).sync('/opt/app', *Git().ls(), chown='app:app')
+        ssh.iap.rsync(chdir=project_root).sync('/home/app/src', *Git().ls(), chown='app:app')
         env = ' '.join(f'{env_prefix}{k}={v}' for k,v in dict(
             PYTHONUNBUFFERED = 1,
-            SYSTEM = system,
-            UV_CMD = '/var/opt/app/.local/bin/uv',
-            LOCAL_ROOT = '/var/opt/app',
+            SYSTEM = 'cloud',
+            UV_CMD = '/home/app/.local/bin/uv',
+            LOCAL_ROOT = '/home/app/local',
         ).items())
     # Build venvs as app user so that any supply-chain attacks don't run as root (and secrets have not been copied yet).
     # Change directory so uv doesn't look for uv.toml in the setup-user's home.
-        if ssh.cmd(f"sudo -H -u app {env} bash -c 'cd /var/opt/app && /opt/app/cli.py -t {'.'.join(target.v)} util venv'").say().on([0,1],',,code').call():
-            ssh.iap.rsync(chdir=project_root).cp(':/opt/app/libclipy/core/info.json', 'libclipy/core/info.json').say().call()
+        if ssh.cmd(f"sudo -H -u app {env} bash -c 'cd /home/app/local && /home/app/src/cli.py -t {'.'.join(target.v)} util venv'").say().on([0,1],',,code').call():
+            ssh.iap.rsync(chdir=project_root).cp(':/home/app/src/libclipy/core/info.json', 'libclipy/core/info.json', sudo=True).say().call()
     # Copy secrets now
     # Run setup as root
         setup_args = [f'--git-commit {Git().head_commit()}'] + [f'--start {start}']*(start is not None) + [f'--stop {stop}']*(stop is not None)
-        ssh.cmd(f"sudo -H {env} bash -o pipefail -c 'cd /var/opt/app && /opt/app/cli.py -t {'.'.join(target.v)} setup {' '.join(setup_args)} 2>&1 | tee setup.log'").say().call()
+        ssh.cmd(f"sudo -H {env} bash -o pipefail -c 'cd /home/app/local && /home/app/src/cli.py -t {'.'.join(target.v)} setup {' '.join(setup_args)} 2>&1 | tee setup.log'").say().call()
