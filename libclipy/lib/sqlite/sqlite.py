@@ -34,7 +34,7 @@ def with_db(begin=None):
 
 
 
-class DB():
+class Sqlite():
     ''' This is a simple wrapper around an sqlite database that implements some simple versioning.
     '''
     version = 1
@@ -46,7 +46,6 @@ class DB():
 
     def __enter__(self):
         self.cxn = sqlite3.connect(self.db_file, isolation_level=None, check_same_thread=True)
-        self.cxn.row_factory = sqlite3.Row
         self.db_init()
         return self
 
@@ -104,4 +103,3 @@ class DB():
             return os.stat(self.db_file).st_size
         except FileNotFoundError:
             return -1
-    

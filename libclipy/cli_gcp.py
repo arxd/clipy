@@ -1,9 +1,13 @@
-from cli import Command, UsageError, CLR, Cmd, Venv, ConfigVar, name as project_name
+from cli import Command, UsageError, CLR, Cmd, Venv, ConfigVar, env_prefix, project_root, name as project_name
 from libclipy.tools.gcloud import GCloud
 from libclipy.core.errors import CmdError
+from libclipy.tools.git import Git
 
-backend_name = ConfigVar('backend_name The name of the load-balancer backend')
-neg_name = ConfigVar('neg_name The name of the backend NEG')
+
+gce_user = ConfigVar('gce_user Install the project as this user and call the clipy executable', default=project_name)
+gce_user_key = ConfigVar('gce_user_key The gpg secret key of the gce_user that they use to access the vault')
+gce_exe = ConfigVar('gce_exe This is the installed executable that aliases cli.py', default=project_name)
+image_family = ConfigVar('image_family The default image family used when spawning instances', default=project_name)
 
 
 @Command('.cli_gcp')
@@ -41,7 +45,7 @@ def instance(cmd, name, *args, disk=False):
 
 
 @Command()
-def spawn(name, *, machine__m='e2-micro', image__i='/app', zone__z=None, disk__d='10GB', subnet__s=''):
+def spawn(name, *, machine__m='e2-micro', image__i=None, zone__z=None, disk__d='10GB', subnet__s=''):
     ''' Spawn a new server instance
 
     Parameters:
@@ -49,7 +53,7 @@ def spawn(name, *, machine__m='e2-micro', image__i='/app', zone__z=None, disk__d
             The instance name.
         --machine -m <type> | e2-micro
             The machine type. https://docs.cloud.google.com/compute/docs/general-purpose-machines#e2-standard
-        --image -i <name> | /app
+        --image -i <name> | gce_image_family
             The name of a machine-image or the project/family (e.g. debian-cloud/debian-13, /my-family)
         --disk -d <size> | 10GB
             The size of the disk.
@@ -59,7 +63,7 @@ def spawn(name, *, machine__m='e2-micro', image__i='/app', zone__z=None, disk__d
             The subnet name to spawn the instance into.  This is just the suffix.  ``<proj>-subnet`` will be added.
     '''
     gcloud = GCloud(project_id=True)
-    if len(img:=image__i.split('/')) == 2:
+    if len(img:=(image__i or image_family.v).split('/')) == 2:
         image = {'image':gcloud.compute('images', 'describe-from-family', img[1], *('--project', img[0])*bool(img[0]), json=True).call()['selfLink']}
     else:
         image = {'source_machine_image':gcloud.compute('machine-images', 'describe', img[0], json=True).call()['selfLink']}
@@ -93,7 +97,7 @@ def spawn(name, *, machine__m='e2-micro', image__i='/app', zone__z=None, disk__d
 
 
 @Command()
-def neg(*, add__a=[], rem__x=[] ):
+def neg(*, add__a=[], rem__x=[]):
     ''' Add/remove/show instances attached to the network-endpoint-group (load balancer backend)
 
     Instances will first be added and the NEG.
@@ -107,28 +111,27 @@ def neg(*, add__a=[], rem__x=[] ):
     '''
     import sys
     from cli import print
-    from config import backend_name, neg_name, target
-    if not backend_name.v: raise UsageError(f"backend_name is not configured for target {'.'.join(target.v)}")
-    if not neg_name.v: raise UsageError(f"neg_name is not configured for target {'.'.join(target.v)}")
+    from config import target
     gcloud = GCloud(project_id=True)
     def _health():
         status = {}
-        for backend in gcloud.compute('backend-services', 'get-health', backend_name.v, '--global', json=True).call('json'):
+        for backend in gcloud.compute('backend-services', 'get-health', f'{project_name}-{target.v}-http-lb', '--global', json=True).call('json'):
             for inst in backend['status'].get('healthStatus',[]):
                 status.setdefault(inst['healthState'], [])
                 status[inst['healthState']].append(inst['instance'].rsplit('/',1)[1])
         return status
-
+# Just check health if we aren't adding or removing anything
     if not (add__a or rem__x): return _health()
 # Frist add new instances before removing old ones
+    neg_name = f'{project_name}-{target.v}-neg'
     for name in add__a:
-        gcloud.compute('network-endpoint-groups', 'update', neg_name.v, '--zone', gcloud.zone, '--add-endpoint', f'instance={name}').say().call()
+        gcloud.compute('network-endpoint-groups', 'update', neg_name, '--zone', gcloud.zone, '--add-endpoint', f'instance={name}').say().call()
     print("Waiting for healty servers.",end='')
     while not (set(_health().get('HEALTHY',[])) - set(rem__x)):
         print('.', end='')
         sys.stdout.flush()
     for name in rem__x:
-        gcloud.compute('network-endpoint-groups', 'update', neg_name.v, '--zone', gcloud.zone, '--remove-endpoint', f'instance={name}').say().call()
+        gcloud.compute('network-endpoint-groups', 'update', neg_name, '--zone', gcloud.zone, '--remove-endpoint', f'instance={name}').say().call()
 
 
 
@@ -152,8 +155,8 @@ def init_infrastructure():
     gcloud.services('enable', 'compute.googleapis.com', 'storage.googleapis.com', 'iap.googleapis.com').say().call()
 # Networking
     gcloud.compute('networks', 'create', f'{project_name}-net', '--subnet-mode=custom', '--bgp-routing-mode=global').say().call()
-    _subnet(gcloud, project_name)
-    _subnet(gcloud, project_name, region='us-central1', name='ai', range=2)
+    _subnet(gcloud)
+    _subnet(gcloud, region='us-central1', name='ai', range=2)
 # Allow iap access to instances
     gcloud.compute('firewall-rules', 'create', f'{project_name}-allow-iap-ssh', '--network', f'{project_name}-net', '--direction=INGRESS','--action=ALLOW', '--rules=tcp:22', '--source-ranges=35.235.240.0/20').say().call()
 # Allow the two subnets to talk to each other
@@ -210,11 +213,10 @@ async def images(image=None, status__s=None, *, create__c=None, family__f=None):
         --create -c <instance>
             Create the image from the given instance.
             The instance will be stopped first
-        --family -f <name>
+        --family -f <name> | image_family
             Create the image as the most recent image in this family.
     '''
     gcloud = GCloud(project_id=True)
-    from cli import name
     if create__c:
         zone = gcloud.instance_to_zone(create__c)
         print(f"Creating {image!r} from {zone}/{create__c}")
@@ -227,9 +229,8 @@ async def images(image=None, status__s=None, *, create__c=None, family__f=None):
             status = gcloud.compute('instances', 'describe', create__c, '--zone', zone, '--format=value(status)').call('utf8').strip()
         if status != 'TERMINATED': raise UsageError(f"The instance is not in a valid TERMINATED state: {status!r}")
         print(f"Creating the image: {image!r}")
-        return gcloud.compute('images', 'create', image, *('--family', family__f)*bool(family__f), '--source-disk', source_disk).say().call()
-
-    
+        return gcloud.compute('images', 'create', image, '--family', family__f or image_family.v, '--source-disk', source_disk).say().call()
+# We are not creating an image, just showing information or changing an image
     if not image:
         imgs, disks = await Cmd.all(
             gcloud.compute('images', 'list', '--no-standard-images', '--show-deprecated', json=True).call_async(), 
@@ -352,31 +353,42 @@ def setup(name=None, *, port__p=0, start=None, stop=None):
             Run all setup commands until this one and then stop.
             This can be a named index such as 'run'
     '''
-    from libclipy.tools.git import Git
-    from cli import env_prefix, project_root
     from config import target
+    user = gce_user.v
+    home = f'/home/{user}'
     with GCloud(project_id=True).ssh(vm_name=name, port=port__p) as ssh:
-        if ssh.cmd('sudo test -f /home/app/.local/bin/uv').on([0,1], ',,code').call():
+        if ssh.cmd(f'sudo test -f {home}/.local/bin/uv').on([0,1], ',,code').call():
             ssh.cmd('sudo apt-get install -y rsync').say().call()
-            #ssh.cmd('sudo useradd -r -U -s /sbin/nologin -M -d /home/app app').say().call()
-            ssh.cmd('sudo install -d -m 2770 -o root -g app /home/app').say().call()
-            ssh.cmd('sudo install -d -m 2770 -o root -g app /home/app/local').say().call()
-            ssh.cmd('curl -LsSf https://astral.sh/uv/install.sh | sudo -u app INSTALLER_NO_MODIFY_PATH=1 sh').say().call()
+            ssh.cmd(f'sudo useradd -r -U -s /sbin/nologin -M -d {home} {user}').say().call()
+            ssh.cmd(f'sudo install -d -m 750 -o {user} -g {user} {home}').say().call()
+            ssh.cmd(f'sudo install -d -m 750 -o {user} -g {user} {home}/local').say().call()
+            ssh.cmd(f'curl -LsSf https://astral.sh/uv/install.sh | sudo -u {user} INSTALLER_NO_MODIFY_PATH=1 sh').say().call()
     # Stop the service before we start messing with stuff
-        ssh.cmd("sudo systemctl stop 'app-*.service'").say().on(0).call('')
+        ssh.cmd(f"sudo systemctl stop '{gce_exe.v}-*.service'").say().on(0).call('')
     # Copy the project
-        ssh.iap.rsync(chdir=project_root).sync('/home/app/src', *Git().ls(), chown='app:app')
+        ssh.iap.rsync(chdir=project_root).sync(f'{home}/src', *Git().ls(), chown=f'{user}:{user}')
         env = ' '.join(f'{env_prefix}{k}={v}' for k,v in dict(
             PYTHONUNBUFFERED = 1,
             SYSTEM = 'cloud',
-            UV_CMD = '/home/app/.local/bin/uv',
-            LOCAL_ROOT = '/home/app/local',
+            UV_CMD = f'{home}/.local/bin/uv',
+            LOCAL_ROOT = f'{home}/local',
+            GPG_HOME = f'{home}/.gnupg',
         ).items())
     # Build venvs as app user so that any supply-chain attacks don't run as root (and secrets have not been copied yet).
     # Change directory so uv doesn't look for uv.toml in the setup-user's home.
-        if ssh.cmd(f"sudo -H -u app {env} bash -c 'cd /home/app/local && /home/app/src/cli.py -t {'.'.join(target.v)} util venv'").say().on([0,1],',,code').call():
-            ssh.iap.rsync(chdir=project_root).cp(':/home/app/src/libclipy/core/info.json', 'libclipy/core/info.json', sudo=True).say().call()
-    # Copy secrets now
+        if ssh.cmd(f"sudo -H -u {user} {env} bash -c 'cd {home}/local && {home}/src/cli.py -t {'.'.join(target.v)} util venv'").say().on([0,1],',,code').call():
+            ssh.iap.rsync(chdir=project_root).cp(f':{home}/src/libclipy/core/info.json', 'libclipy/core/info.json', sudo=True).say().call()
+    # Copy secrets
+        if gce_user_key.v:
+            from libclipy.lib.vault.vault import Vault
+        # If we don't have .gnupg then put the .asc file there and let import_gpg_key() import it
+            if ssh.cmd(f'sudo test -d {home}/.gnupg').on([0,1], ',,code').call():
+                ssh.cmd(f"sudo tee {home}/gpg_key.asc > /dev/null << 'EOF'\n{gce_user_key.v}\nEOF\n").call()                
+        # If we already have .gnupg then re-install our key directly
+            else:
+                ssh.cmd(f"printf '%s\n' '{gce_user_key.v}' | sudo GNUPGHOME={home}/.gnupg gpg --import").call()
+        # Copy the vault
+            ssh.iap.rsync(chdir=project_root).cp(Vault.vault_path(), f':{home}/src/{Vault.vault_path().relative_to(project_root)}', chown=f'{user}:{user}').say().call()
     # Run setup as root
         setup_args = [f'--git-commit {Git().head_commit()}'] + [f'--start {start}']*(start is not None) + [f'--stop {stop}']*(stop is not None)
-        ssh.cmd(f"sudo -H {env} bash -o pipefail -c 'cd /home/app/local && /home/app/src/cli.py -t {'.'.join(target.v)} setup {' '.join(setup_args)} 2>&1 | tee setup.log'").say().call()
+        ssh.cmd(f"sudo -H {env} bash -o pipefail -c 'cd {home}/local && {home}/src/cli.py -t {'.'.join(target.v)} setup {' '.join(setup_args)} 2>&1 | tee setup.log'").say().call()

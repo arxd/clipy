@@ -56,13 +56,3 @@ class KeyValueApi(DB):
             "ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, seq=EXCLUDED.seq",
             KeyValue(key=key, value=NULL if value is None else value, seq=have+1).to_db())
         return old
-
-
-
-    def id_to_b32(self):
-        x = (self.id ^ self.id_mask).to_bytes(8, 'big', signed=True)
-        return base64.b32encode(x).translate(SecretID.encode)[:13].decode('ascii')
-
-    def id_from_b32(self, b32_id):
-        x = base64.b32decode(b32_id.encode('ascii').translate(SecretID.decode)+b'===')
-        return int.from_bytes(x, 'big', signed=True) ^ self.id_mask

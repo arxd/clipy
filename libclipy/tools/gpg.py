@@ -1,5 +1,6 @@
 import re, os
-from cli import ConfigVar, Cmd
+from cli import ConfigVar, Cmd, project_root
+from pathlib import Path
 from .sys_tool import SysTool
 from collections import namedtuple
 
@@ -33,6 +34,7 @@ class Gpg(SysTool):
     version_probe = r'^.*gpg .*?(?P<v0>\d+)\.(?P<v1>\d+)\.(?P<v2>\d+).*$'
     cmd = ConfigVar('Gpg.cmd The path to the gpg executable', default='gpg')
     version = ConfigVar('Gpg.version The desired config version for aws', default='2.5')
+    home = ConfigVar("Gpg.home The default home location.  `None` uses gpg's default home-finding strategy.", default=None)
 
     re_name = re.compile(r'(.*?)<(.*)>')
 
@@ -49,30 +51,14 @@ class Gpg(SysTool):
 
 
     def __init__(self, *, home=None):
-        self.home = home
+        self.home = (p:=home or Gpg.home.v) and project_root/Path(p).expanduser().resolve()
 
 
-    def gen_key(self):
-        return self('--gen-key', '--allow-freeform-uid').say().call()
-
-
-    def export_key(self, email, fname):
-        return self('--yes', '--armor', '--output', fname, '--export', email).say().call()
-
-    
-    def import_key(self, fname):
-        for line in self('--with-colons', '--import-options', 'show-only', '--keyid-format', 'long', '--import', fname).call('lines'):
-            if line.startswith('pub'):
-                key_id = line.split(':')[4]
-            if line.startswith('uid'):
-                line = line.split(':')
-                usr_hash = line[7]
-                usr_name = line[9]
-        if self('--list-keys', key_id).on(True, ',,code').call():
-            self('--import', fname).say(f"Importing key for user: {usr_name}").call()
-        me = bool(self('--list-secret-keys', key_id).say().call())
-        name, email = Gpg.re_name.match(usr_name).groups()
-        return User(name=name.strip(), email=email, me=me, key=key_id)
+    def gen_key(self, uid=None, expires='3y', passphrase=True):
+        ''' Generate a key with a post-quantum (ky768_bp256) encryption subkey. '''
+        while not uid:
+            uid = input('User ID, e.g. Name <email>: ').strip()
+        return self(*('--pinentry-mode', 'loopback', '--passphrase', '')*(not passphrase), '--allow-freeform-uid', '--quick-gen-key', uid, 'pqc', 'default', expires).say().call()
 
 
     def keys(self, private=False):

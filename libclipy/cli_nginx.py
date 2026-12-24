@@ -43,7 +43,8 @@ def service_nginx():
     ''' Run nginx as a service
     '''
     from libclipy.tools.nginx import Nginx
-    nginx = Nginx(user='user app app', log=local_root.path('logs/nginx.log'))
+    from libclipy.cli_gcp import gce_user
+    nginx = Nginx(user=f'user {gce_user.v} {gce_user.v}', log=local_root.path('logs/nginx.log'))
     nginx.cors(hostname.v)
     server = nginx.server(name=[hostname.v], port=8080, root=project_root/'web')
     _nginx_config(nginx, server, 9001)
@@ -54,17 +55,18 @@ def service_nginx():
 
 def install_nginx_service():
     from libclipy.lib.setup_system import write_file
+    from libclipy.cli_gcp import gce_exe
     log = local_root.path('logs/nginx.log', ensure=True)
     lines = [
-        '[Unit]','Description=App Nginx', 'After=network-online.target remote-fs.target nss-lookup.target', '',
-        '[Service]', 'ExecStart=/usr/local/bin/app service-nginx', 'TimeoutStopSec=15s', 'Restart=always', '',
+        '[Unit]',f'Description={gce_exe.v} nginx', 'After=network-online.target remote-fs.target nss-lookup.target', '',
+        '[Service]', f'ExecStart=/usr/local/bin/{gce_exe.v} service-nginx', 'TimeoutStopSec=15s', 'Restart=always', '',
         '[Install]', 'WantedBy=multi-user.target'
     ]
-    write_file('/etc/systemd/system/app-nginx.service', *lines)
+    write_file(f'/etc/systemd/system/{gce_exe.v}-nginx.service', *lines)
     Cmd('systemctl', 'daemon-reload').say().call()
-    Cmd('systemctl', 'enable', 'app-nginx.service').say().call()
+    Cmd('systemctl', 'enable', f'{gce_exe.v}-nginx.service').say().call()
 # Rotate logs
-    write_file(f'/etc/logrotate.d/app-nginx',
+    write_file(f'/etc/logrotate.d/{gce_exe.v}-nginx',
         f"{log} {{", 'size 4096k', 'rotate 32', 'compress', 'delaycompress', 'dateext', 'dateformat .%Y-%m-%d-%H%M',
                     'postrotate', f"kill -USR1 $(cat {local_root.path('nginx/nginx.pid')}) >/dev/null 2>&1 || true", 'endscript', '}',
     )

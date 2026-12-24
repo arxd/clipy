@@ -75,6 +75,19 @@ class Target():
     def __init__(self, system=''):
         self.system_fn = [s.strip() for s in (system if isinstance(system, (tuple,list)) else system.split(',')) if s.strip()] or ['']
 
+
+    @classmethod
+    def try_import(self, module_fn):
+        ''' Import the `path.to.module::function` path and try to execute the target function in it, ignoring any import failure.
+        '''
+        module, fn = module_fn.split('::',1)
+        try:
+            mod = importlib.import_module(module)
+        except ModuleNotFoundError:
+            return
+        getattr(mod, fn)()
+
+
     @classmethod
     def call(self, name, system=None):
         if name not in Target.all: return
@@ -195,12 +208,16 @@ class ConfigVar():
         return self
 
 
+    def uncomputed_v(self):
+        try:
+            return self.cvar.get()
+        except LookupError:
+            return self.default
+
+
     @property
     def v(self):
-        try:
-            v = self.cvar.get()
-        except LookupError:
-            v = self.default
+        v = self.uncomputed_v()
         return v.computed_value() if hasattr(v, 'computed_value') else v
     
     
@@ -229,10 +246,11 @@ class ConfigVar():
 
 
     def export(self):
+        v = self.v_child if hasattr(self, 'v_child') else self.uncomputed_v()
         try:
             return self._export(self.v_child)
         except AttributeError:
-            return self._export(self.v)
+            return self._export(self.uncomputed_v())
 
 
 

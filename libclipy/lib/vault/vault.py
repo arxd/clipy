@@ -1,7 +1,6 @@
 import json
-from cli import ConfigVar, name
+from cli import ConfigVar, project_root
 from libclipy.tools.gpg import Gpg
-from libclipy.core.config import local_root
 from libclipy.lib.time import Time
 
 
@@ -28,11 +27,14 @@ class Vault():
     is nested inside the smallest chunk whose audience is a superset of its own.  Anyone who can read a chunk can therefore
     reach it by walking down from the top.  Loading decrypts what it can and quietly skips the chunks it can not.
     '''
-    path = ConfigVar('Vault.path The path to vault file.  This path will be relative to local_root.', default=f'{name}_secrets.vault')
+    path = ConfigVar('Vault.path The path to vault file.  This path will be relative to project_root.', default=f'secrets.vault')
 
-    def __new__(self):
-        if not hasattr(self, '_instance'): self._instance = self.fresh()
+    def __new__(self, **kwargs):
+        if not hasattr(self, '_instance'): self._instance = self.fresh(**kwargs)
         return self._instance
+
+
+    def __init__(self, **_): pass
 
 
     @classmethod
@@ -77,22 +79,22 @@ class Vault():
         return self[key]
 
 
-    @property
+    @classmethod
     def vault_path(self):
-        return local_root.v / Vault.path.v
+        return project_root / self.path.v
 
 
     def load(self):
         ''' Decrypt the vault, collecting every secret that this user's keys can reach.
         '''
-        self.secrets = {}
-        if not self.vault_path.is_file(): raise FileNotFoundError(f"No vault file found: {self.vault_path}")
+        secrets = {}
+        if not self.vault_path().is_file(): raise FileNotFoundError(f"No vault file found: {self.vault_path()}")
         def _decrypt(blob, top=False):
             try:
                 data = memoryview(self.gpg.decrypt(blob))
             except:
                 if not top: return # Ignore blobs we can't decrypt
-                raise PermissionError(f"None of your GPG keys can decrypt {self.vault_path}.  Export your GPG key and send it to the vault owner.")
+                raise PermissionError(f"None of your GPG keys can decrypt {self.vault_path()}.  Export your GPG key and send it to the vault owner.")
         # De-chunk the data
             chunks = []
             while len(data):
@@ -102,10 +104,11 @@ class Vault():
                 chunks.append(data[4: 4 + size])
                 data = data[4 + size:]
         # grab the json and decrypt more chunks
-            self.secrets.update(json.loads(bytes(chunks[0]).decode('utf8')))
+            secrets.update(json.loads(bytes(chunks[0]).decode('utf8')))
             for sub in chunks[1:]: _decrypt(sub)
     # Decrypt the whole vault file
-        _decrypt(self.vault_path.read_bytes(), top=True)
+        _decrypt(self.vault_path().read_bytes(), top=True)
+        self.secrets = secrets # Only set once everything has loaded
 
 
     def _plan(self):
@@ -148,17 +151,24 @@ class Vault():
             if not blob: raise RuntimeError(f"Failed to encrypt a vault chunk for {sorted(aud)}")
             return blob
     # Encrypt everything before touching the file so a failure can not damage the vault
-        self.vault_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.vault_path.with_suffix('.tmp')
+        self.vault_path().parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.vault_path().with_suffix('.tmp')
         tmp.write_bytes(_seal(top))
-        tmp.replace(self.vault_path)
-
+        tmp.replace(self.vault_path())
 
 
 
 class Secret():
-    def __init__(self, key):
+    def __init__(self, key, default=None):
         self.key = key
+        self.default = default
 
+    def __repr__(self):
+        return f"Secret({self.key!r}{(', '+repr(self.default))*(self.default is not None)})"
+    
     def computed_value(self):
-        return Vault()[self.key]
+        try:
+            return Vault()[self.key]
+        except Exception:
+            if self.default is None: raise
+            return self.default

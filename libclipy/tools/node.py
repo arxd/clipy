@@ -1,16 +1,16 @@
-from cli import Command, UsageError, Cmd
+from cli import Command, UsageError, Cmd, ConfigVar
 import hashlib, base64, tempfile
 from contextlib import contextmanager
 from cli import project_root
 from .sys_tool import SysTool
 from .docker import Docker
-from libclipy.core.setup_system import write_root_file
 
 
 class Node(SysTool):
     ''' A project based on npm/node.
     This class manages the building / execution using docker as a sandbox for added supply-chain attack security.
     '''
+    version = ConfigVar('Node.version Which node version to use by default.', default='24.14.0')
 
     @classmethod
     def build():
@@ -121,7 +121,8 @@ def npm(root, *args):
 
 
 def setup_debian_nodejs(*, version):
-    Cmd('apt-get', 'install', '-y', 'apt-transport-https', 'ca-certificates', 'curl', 'gnupg').env(DEBIAN_FRONTEND='noninteractive').sudo().say().call()
+    from libclipy.lib.setup_system import write_file
+    Cmd('apt-get', 'install', '-y', 'apt-transport-https', 'ca-certificates').env(DEBIAN_FRONTEND='noninteractive').sudo().say().call()
 # Install gpg key
     with tempfile.NamedTemporaryFile(suffix='.gpg.key') as tmp:
         tmp.close()
@@ -130,7 +131,7 @@ def setup_debian_nodejs(*, version):
 # Install the .sources
     arch = Cmd('dpkg','--print-architecture').call('utf8').strip()
     assert(arch in ('amd64', 'arm64')), f'Bad arch: {arch}'
-    write_root_file('/etc/apt/sources.list.d/nodesource.sources',
+    write_file('/etc/apt/sources.list.d/nodesource.sources',
         'Types: deb',
         f'URIs: https://deb.nodesource.com/node_{version}',
         'Suites: nodistro',
@@ -139,5 +140,7 @@ def setup_debian_nodejs(*, version):
         'Signed-By: /usr/share/keyrings/nodesource.gpg'
     )
 # N|solid and Nodejs Config
-    write_root_file('/etc/apt/preferences.d/nsolid', 'Package: nsolid', 'Pin: origin deb.nodesource.com', 'Pin-Priority: 600')
-    write_root_file('/etc/apt/preferences.d/nodejs', 'Package: nodejs', 'Pin: origin deb.nodesource.com', 'Pin-Priority: 600')
+    write_file('/etc/apt/preferences.d/nsolid', 'Package: nsolid', 'Pin: origin deb.nodesource.com', 'Pin-Priority: 600')
+    write_file('/etc/apt/preferences.d/nodejs', 'Package: nodejs', 'Pin: origin deb.nodesource.com', 'Pin-Priority: 600')
+    Cmd('apt-get', 'update').env(DEBIAN_FRONTEND='noninteractive').say().call()
+    Cmd('apt-get', 'install', '-y', 'nodejs').say().call()

@@ -4,13 +4,6 @@ from libclipy.core.pretty import CLR
 codes = ConfigVar('codes The definition of different workflow codes and their files')
 
 
-@Command('.cli_util')
-def util():
-    ''' Project utility functions
-    '''
-
-
-
 @Command()
 def show(code='', /, *, list__l=False):
     ''' Edit vscode settings to hide visually distracting files.

@@ -2,7 +2,7 @@
 /local/
 /docs/gen/
 /docs/_dist/
-
+/secrets.vault
 
 #Temporary
 /tests

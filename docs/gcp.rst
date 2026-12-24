@@ -23,8 +23,8 @@ In general, the resources are prefixed with the project name and optionally the 
 Images
 -------
 
-By default, instances are spawned from the most recent image of the ``/app`` family.
-Initially, when no ``/app`` image exists, or when the image software needs to be upgraded or changed, a new image needs to be created.
+By default, instances are spawned from the most recent image of the `image_family` family.
+Initially, when no family image exists, or when the image software needs to be upgraded or changed, a new image needs to be created.
 
 Creating an image requires spawning an instance starting with a generic (debian) base image:
 
@@ -45,13 +45,13 @@ Setup
 Setup starts in `gcp_cli.py::setup` to bootstrap the image and then proceeds to `gcp_lifecycle.py::setup` to finish the setup.
 
 `gcp_cli.py::setup` runs on the developer's PC and connects to the instance through an IAP tunnel and ssh.
-Through SSH it installs rsync, uv, and the default app user.
+Through SSH it installs rsync, uv, and the default `gce_user` user.
 It then copies the source code and executes `gcp_lifecycle.py::setup` on the remote instance.
 
 `gcp_lifecycle.py::setup` executes on the remote instances with ``system=cloud`` and the correct target set.
 It performs the remaining setup work via a list of commands.
 The `SetupSystem` journal keeps track when commands complete so that if setup needs to be re-run after a failure it can skip already-completed commands.
-The ouput of `gcp_lifecycle.py::setup` is kept in ``/home/app/local/setup.log``, and the journal in ``/home/app/local/setup_journal.json``.
+The ouput of `gcp_lifecycle.py::setup` is kept in ``/home/{gce_user}/local/setup.log``, and the journal in ``/home/{gce_user}/local/setup_journal.json``.
 
 
 

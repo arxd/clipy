@@ -13,7 +13,7 @@ class OpenSSL(SysTool):
     version = ConfigVar('OpenSSL.version The required version of openssl', default='3.3')
     ca = ConfigVar('OpenSSL.ca The default CA to use when creating a server certificate', default='~/.ssh/ca_localhost')
     days = ConfigVar('OpenSSL.days The default number of days for a server certificate', default=28)
-                     
+    
     @classmethod
     def install_help_generic(self):
         return ['Get OpenSSL 3.x and / or set the OpenSSL.cmd config variable.',

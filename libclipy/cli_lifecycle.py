@@ -1,10 +1,7 @@
-import tempfile, os, json
-from cli import Command, Cmd, env_prefix
+from cli import Command, Cmd
 from config import system, target
-from pathlib import Path
 from libclipy.core.venv import Venv
-from libclipy.core.errors import CmdError
-from libclipy.lib.setup_system import SetupSystem, diable_apt_systemd, install_run_service, freeze_app_source
+from libclipy.lib.setup_system import SetupSystem, disable_apt_systemd, install_run_service, freeze_app_source, import_gpg_key, install_gpg_25
 from libclipy.cli_nginx import install_nginx_service
 
 
@@ -13,24 +10,29 @@ def setup(*, start=None, stop=None, git_commit=''):
     ''' Setup this project for the `system` that it is running on.
     
     Parameters:
-        --start
+        --start <int | str>
             Set the first command to start executing
-        --stop
+        --stop <int | str>
             Stop setting up before this command.  By default, setup all commands.
+        --git-commit <str>
+            This is kept in the setup_journal.log to identify which git commit called setup.
     '''
     from config import local_root
+    from libclipy.cli_gcp import gce_exe
     APT_PACKAGES = 'curl gnupg libaio1t64 nginx certbot python3-certbot-nginx'.split(' ')
     SetupSystem().setup(start, stop, git_commit,
         Cmd('apt-get', 'update').env(DEBIAN_FRONTEND='noninteractive'),
-        (diable_apt_systemd, {}),
+        (disable_apt_systemd, {}),
         Cmd('apt-get', 'full-upgrade', '-y').env(DEBIAN_FRONTEND='noninteractive'),
         Cmd('apt-get', 'install', '-y', *APT_PACKAGES).env(DEBIAN_FRONTEND='noninteractive'),
+        (install_gpg_25, {}),
+        (import_gpg_key, {}),
         (install_run_service, {}),
         (install_nginx_service, {}),
         'deploy',
         (freeze_app_source, {'_SYSTEM':system.v, '_TARGET':'.'.join(target.v), '_LOCAL_ROOT':local_root.v}),
         'run',
-        Cmd('systemctl', 'start', '--all', 'app-*.service'),
+        Cmd('systemctl', 'start', '--all', f'{gce_exe.v}-*.service'),
     )
 
 

@@ -57,6 +57,9 @@ def diff(project_name='', verbose__v=False):
         <project>
             The path to the project to compare against.
             If you give just the project name then the projects.json file will be searched to find the path.
+        --verbose -v
+            Show verbose differences
+
     '''
     diff = Diff()
     clipy = Project()

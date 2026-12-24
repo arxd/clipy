@@ -92,7 +92,7 @@ class Rsync(SysTool):
         return self.sync(*args, **kwargs)
 
 
-    def cp(self, src, dest, *, sudo=False, **kwargs):
+    def cp(self, src, dest, *, sudo=False, chown=None, **kwargs):
         ''' Copy a file or directory to/from a remote location.  Add ':' to the remote location.
 
         Examples of copying a file:
@@ -113,4 +113,7 @@ class Rsync(SysTool):
             
         '''
         _resolve = lambda p: p if p[0] == ':' else (str((self.chdir/Path(p).expanduser()).resolve()) + '/'*p.endswith('/'))
-        return self(*self.args, *('--rsync-path', 'sudo rsync')*sudo, '--mkpath', _resolve(str(src)), _resolve(str(dest)), **kwargs)
+        args = list(self.args)
+        if chown or sudo: args += ['--rsync-path', 'sudo rsync']
+        if chown: args += ['--chown', chown]
+        return self(*args, '--mkpath', _resolve(str(src)), _resolve(str(dest)), **kwargs)

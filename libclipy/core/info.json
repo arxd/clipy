@@ -27,9 +27,10 @@
     "cli.testing",
     "cli.util",
     "cli.web",
+    "lib.monitor",
     "lib.postgres",
     "lib.setup_system",
-    "lib.sqlilte",
+    "lib.sqlite",
     "lib.time",
     "lib.vault",
     "docs"

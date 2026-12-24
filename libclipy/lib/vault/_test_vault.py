@@ -138,7 +138,7 @@ def test_minimal_vault_roundtrip(keys, clock):
     vault = _as('root', time=clock)
     vault.secrets = {'keys': {keys['root']: ['root']}, 'roles': {}}
     vault.save()
-    assert(vault.vault_path.is_file())
+    assert(vault.vault_path().is_file())
     stamp = clock.t.isoformat()
     assert(_read_as('root') == {'keys': {keys['root']: ['root']}, 'roles': {}, 'created': stamp, 'modified': stamp})
 
@@ -166,7 +166,7 @@ def test_missing_vault_file(keys):
 @pytest.mark.parametrize('plain', [b'\x00\x01', b'\x00\x00\x00\x10{"a": 1}'], ids=['short header', 'short body'])
 def test_truncated_chunks_are_rejected(keys, plain):
     vault = _as('root')
-    vault.vault_path.write_bytes(bytes(vault.gpg.encrypt(plain, keys['root'])))
+    vault.vault_path().write_bytes(bytes(vault.gpg.encrypt(plain, keys['root'])))
     with pytest.raises(ValueError):
         vault.load()
 
@@ -283,6 +283,17 @@ def test_secret_computed_value(fresh_vault, keys, monkeypatch):
 
 
 
+def test_secret_default(fresh_vault, monkeypatch):
+    ''' The default is used only when the secret can not be read. '''
+    monkeypatch.setattr(Vault, '_instance', _as('dev'), raising=False)
+    assert(Secret('shared', default='fallback').computed_value() == 'shared-value')     # Visible: default ignored
+    for name in ('ops_secret', 'no_such_secret'):                                       # Hidden and missing
+        assert(Secret(name, default='fallback').computed_value() == 'fallback')
+        assert(Secret(name, default='').computed_value() == '')                         # Falsy is still a default
+        with pytest.raises(KeyError):
+            Secret(name).computed_value()
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Vault: changing it
 # ---------------------------------------------------------------------------------------------------------------------
@@ -335,34 +346,34 @@ def test_modify_key_removes_roles_and_then_the_key(fresh_vault, keys):
 # ---------------------------------------------------------------------------------------------------------------------
 
 def test_non_root_cannot_save(fresh_vault):
-    before = fresh_vault.vault_path.read_bytes()
+    before = fresh_vault.vault_path().read_bytes()
     vault = _as('dev')
     vault.load()
     with pytest.raises(KeyError):                                               # 'keys' is not visible to dev
         vault.save()
-    assert(fresh_vault.vault_path.read_bytes() == before)
+    assert(fresh_vault.vault_path().read_bytes() == before)
 
 
 
 def test_non_root_cannot_modify(fresh_vault):
-    before = fresh_vault.vault_path.read_bytes()
+    before = fresh_vault.vault_path().read_bytes()
     with pytest.raises(KeyError):                                               # 'roles' is not visible to dev
         _as('dev').modify(shared='hacked')
-    assert(fresh_vault.vault_path.read_bytes() == before)
+    assert(fresh_vault.vault_path().read_bytes() == before)
 
 
 
 def test_non_root_cannot_modify_key(fresh_vault, keys):
-    before = fresh_vault.vault_path.read_bytes()
+    before = fresh_vault.vault_path().read_bytes()
     with pytest.raises(KeyError):                                               # 'keys' is not visible to dev
         _as('dev').modify_key(keys['outsider'], add=['root'])
-    assert(fresh_vault.vault_path.read_bytes() == before)
+    assert(fresh_vault.vault_path().read_bytes() == before)
 
 
 
 def test_failed_save_leaves_the_vault_untouched(fresh_vault):
     ''' A key that is not in the keyring can not be encrypted to, so the save fails. '''
-    path = fresh_vault.vault_path
+    path = fresh_vault.vault_path()
     before = path.read_bytes()
     with pytest.raises((CmdError, RuntimeError)):
         fresh_vault.modify_key('A' * 40, add=['dev'])
