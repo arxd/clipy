@@ -2,13 +2,14 @@ from cli import Command, UsageError, CLR, Cmd, Venv, ConfigVar, env_prefix, proj
 from libclipy.tools.gcloud import GCloud
 from libclipy.core.errors import CmdError
 from libclipy.tools.git import Git
+from contextlib import contextmanager
 
-
-gce_user = ConfigVar('gce_user Install the project as this user and call the clipy executable', default=project_name)
-gce_user_key = ConfigVar('gce_user_key The gpg secret key of the gce_user that they use to access the vault')
-gce_exe = ConfigVar('gce_exe This is the installed executable that aliases cli.py', default=project_name)
+#gce_user = ConfigVar('gce_user Install the project as this user', default=project_name)
+#gce_user_key = ConfigVar('gce_user_key The gpg secret key that the `gce_user` uses to access the vault')
+#gce_exe = ConfigVar('gce_exe This is the installed executable that aliases cli.py', default=project_name)
 image_family = ConfigVar('image_family The default image family used when spawning instances', default=project_name)
-
+setup_enabled = ConfigVar('setup_enabled Can we setup an instance with this target?', default=False)
+essential_apt = ConfigVar('essential_apt These packages must be installed for ./cli.py setup to run correctly', default='rsync libaio1t64')
 
 @Command('.cli_gcp')
 def gcp():
@@ -353,42 +354,69 @@ def setup(name=None, *, port__p=0, start=None, stop=None):
             Run all setup commands until this one and then stop.
             This can be a named index such as 'run'
     '''
+    from libclipy.lib.setup_system import SetupSystem
+    from libclipy.lib.vault.vault import Vault
     from config import target
-    user = gce_user.v
-    home = f'/home/{user}'
-    with GCloud(project_id=True).ssh(vm_name=name, port=port__p) as ssh:
-        if ssh.cmd(f'sudo test -f {home}/.local/bin/uv').on([0,1], ',,code').call():
-            ssh.cmd('sudo apt-get install -y rsync').say().call()
-            ssh.cmd(f'sudo useradd -r -U -s /sbin/nologin -M -d {home} {user}').say().call()
-            ssh.cmd(f'sudo install -d -m 750 -o {user} -g {user} {home}').say().call()
-            ssh.cmd(f'sudo install -d -m 750 -o {user} -g {user} {home}/local').say().call()
-            ssh.cmd(f'curl -LsSf https://astral.sh/uv/install.sh | sudo -u {user} INSTALLER_NO_MODIFY_PATH=1 sh').say().call()
-    # Stop the service before we start messing with stuff
-        ssh.cmd(f"sudo systemctl stop '{gce_exe.v}-*.service'").say().on(0).call('')
-    # Copy the project
-        ssh.iap.rsync(chdir=project_root).sync(f'{home}/src', *Git().ls(), chown=f'{user}:{user}')
-        env = ' '.join(f'{env_prefix}{k}={v}' for k,v in dict(
-            PYTHONUNBUFFERED = 1,
-            SYSTEM = 'cloud',
-            UV_CMD = f'{home}/.local/bin/uv',
-            LOCAL_ROOT = f'{home}/local',
-            GPG_HOME = f'{home}/.gnupg',
-        ).items())
-    # Build venvs as app user so that any supply-chain attacks don't run as root (and secrets have not been copied yet).
-    # Change directory so uv doesn't look for uv.toml in the setup-user's home.
-        if ssh.cmd(f"sudo -H -u {user} {env} bash -c 'cd {home}/local && {home}/src/cli.py -t {'.'.join(target.v)} util venv'").say().on([0,1],',,code').call():
-            ssh.iap.rsync(chdir=project_root).cp(f':{home}/src/libclipy/core/info.json', 'libclipy/core/info.json', sudo=True).say().call()
-    # Copy secrets
-        if gce_user_key.v:
-            from libclipy.lib.vault.vault import Vault
-        # If we don't have .gnupg then put the .asc file there and let import_gpg_key() import it
-            if ssh.cmd(f'sudo test -d {home}/.gnupg').on([0,1], ',,code').call():
-                ssh.cmd(f"sudo tee {home}/gpg_key.asc > /dev/null << 'EOF'\n{gce_user_key.v}\nEOF\n").call()                
-        # If we already have .gnupg then re-install our key directly
-            else:
-                ssh.cmd(f"printf '%s\n' '{gce_user_key.v}' | sudo GNUPGHOME={home}/.gnupg gpg --import").call()
-        # Copy the vault
-            ssh.iap.rsync(chdir=project_root).cp(Vault.vault_path(), f':{home}/src/{Vault.vault_path().relative_to(project_root)}', chown=f'{user}:{user}').say().call()
+    if not setup_enabled.v: raise UsageError(f"Can't setup an instance as target: {'.'.join(target.v)!r}")
+    with _gcloud_ssh_with_uv(GCloud(project_id=True), name, port__p) as ssh:
+        ssh.iap.rsync(chdir=project_root).sync(SetupSystem.name.v, '!local/***', *Git().ls())
+        env = {f'{env_prefix}SYSTEM':'cloud'}
+    # do a complete venv install and copy info.json package locks back here
+        if ssh.cmd(f"{SetupSystem.name.v}/cli.py -t {'.'.join(target.v)} venv").env(**env).say().on([0,1],',,code').call():
+            ssh.iap.rsync(chdir=project_root).cp(f':{SetupSystem.name.v}/libclipy/core/info.json', 'libclipy/core/info.json', sudo=True).say().call()
+    # copy vault and gpg keys
+        for key in SetupSystem.gpg_keys.v:
+            ssh.write_file(f"{key.split('_',1)[1]}.asc", Vault()[key])
+        if Vault.path.v:
+            if not Vault.vault_path().is_file(): raise PermissionError(f"You don't nave the vault file: {Vault.vault_path()!r}")
+            ssh.iap.rsync(chdir=project_root).cp(Vault.vault_path(), f':{SetupSystem.name.v}/{Vault.vault_path().relative_to(project_root)}').say().call()
     # Run setup as root
+        ssh.cmd(f'sudo mkdir -p {SetupSystem.setup_path()}').say().call()
         setup_args = [f'--git-commit {Git().head_commit()}'] + [f'--start {start}']*(start is not None) + [f'--stop {stop}']*(stop is not None)
-        ssh.cmd(f"sudo -H {env} bash -o pipefail -c 'cd {home}/local && {home}/src/cli.py -t {'.'.join(target.v)} setup {' '.join(setup_args)} 2>&1 | tee setup.log'").say().call()
+        ssh.cmd(f"sudo {' '.join(k+'='+v for k,v in env.items())} bash -o pipefail -c '{SetupSystem.name.v}/cli.py -t {'.'.join(target.v)} setup {' '.join(setup_args)} 2>&1 | tee {SetupSystem.setup_path()/'setup.log'}'").say().call()
+
+
+@contextmanager
+def _in_uv_group(gcloud, name, port):
+    ''' Make sure our user is in the 'uv' group '''
+    for _ in range(2): # We need to logout and relogin to pick up the new 'uv' group membership
+        with gcloud.ssh(vm_name=name, port=port) as ssh:
+            if not ssh.cmd('grep oslogin_auto_group /etc/pam.d/sshd').on([0,1], 'null,null,code').call():
+                yield ssh
+                break
+        # We need to setup pam oslogin_auto_group to add us to the uv group
+            ssh.cmd('sudo groupadd -f -r uv').say().call()
+            ssh.write_file('/usr/local/bin/oslogin_auto_group',
+                "#!/usr/bin/env python3",
+                "import os, sys, grp, subprocess",
+                "if not (user:=os.environ.get('PAM_USER')) or user == 'root': sys.exit(0)",
+                "user_in_group = user in grp.getgrnam(sys.argv[1]).gr_mem",
+                "if sys.argv[2] == 'all' or os.path.isfile(os.path.join('/var/google-sudoers.d', user)):",
+                "    if not user_in_group: subprocess.run(['/usr/sbin/usermod', '-a', '-G', sys.argv[1], user])",
+                "elif user_in_group: subprocess.run(['/usr/bin/gpasswd', '-d', user, sys.argv[1]])",
+                chmod = '755',
+            )
+            ssh.write_file('/etc/pam.d/sshd', '',
+                '# begin oslogin_auto_group',
+                'session optional pam_exec.so /usr/local/bin/oslogin_auto_group uv sudoers',
+                '# end oslogin_auto_group',
+                append=True)
+    else: raise RuntimeError(f"Failed to get user into the 'uv' group")
+
+
+@contextmanager
+def _gcloud_ssh_with_uv(gcloud, name, port):
+    ''' Make sure uv and rsync is available '''
+    with _in_uv_group(gcloud, name, port) as ssh:
+        try:
+            ssh.cmd('uv --version').call()
+        except CmdError:
+            ssh.cmd(f'sudo apt-get install -y {essential_apt.v}').say().call()
+            ssh.cmd('sudo install -d -o root -g uv -m 2775 /var/opt/uv /var/opt/uv/{python,tools,cache}').say().call()
+            ssh.cmd('curl -LsSf https://astral.sh/uv/install.sh | sudo UV_INSTALL_DIR="/opt/uv" INSTALLER_NO_MODIFY_PATH=1 sh').say().call()
+            ssh.write_file('/usr/local/bin/uv', '#!/bin/sh',
+                'export UV_CACHE_DIR="/var/opt/uv/cache"',
+                'export UV_TOOL_DIR="/var/opt/uv/tools"',
+                'export UV_PYTHON_INSTALL_DIR="/var/opt/uv/python"',
+                'exec /opt/uv/uv "$@"', chmod='755')
+        yield ssh

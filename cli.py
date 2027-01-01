@@ -4,7 +4,7 @@ from pathlib import Path
 
 # Program constants
 name = 'clipy'
-version = '1.4.3'
+version = '1.4.4'
 env_prefix = name.upper()+'_'
 project_root = Path(sys.modules['cli' if 'cli' in sys.modules else '__main__'].__file__).resolve().parent
 

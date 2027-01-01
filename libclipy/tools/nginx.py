@@ -86,30 +86,49 @@ class Nginx(SysTool):
 
     def __init__(self, **kwargs):
         from config import local_root
-        self.cfg = dict(workers=1, servers=[], user=None, log=None, no_cache_headers=False, http=[], upstreams={}, max_body_size='128k', proxy_cache_zones=set())
+        self.cfg = dict(workers=1, servers=[], user=None, log=None, temp=None, pid=None, log_format='dev', no_cache_headers=False, http=[], upstreams={}, max_body_size='128k', proxy_cache_zones=set())
         self.cfg.update(kwargs)
         self.prefix = local_root.path(Nginx.prefix.v)
-        (self.prefix/'temp').mkdir(parents=True, exist_ok=True)
+        self.prefix.mkdir(parents=True, exist_ok=True)
+        self.pid = self.pid or f'{self.prefix}/nginx.pid'
+        if not self.temp:
+            self.temp = self.prefix/'temp'
+            self.temp.mkdir(parents=True, exist_ok=True)
+        else:
+            self.temp = Path(self.temp)
         if not (self.prefix/'mime.types').exists():
             import urllib.request
             urllib.request.urlretrieve('https://raw.githubusercontent.com/nginx/nginx/master/conf/mime.types', self.prefix/'mime.types')
+        client_type = ('map $http_user_agent $client_type', [
+            'default "other"',
+            '"" "empty"',
+            '~*(bot|crawl|spider|slurp|bingpreview|googleother) "bot"',
+            '~*(curl|wget|python|go-http|httpclient|axios) "script"',
+            '~*(iphone|android.*mobile|windows\sphone) "mobile"',
+            '~*(ipad|android(?!.*mobile)|tablet) "tablet"',
+            '~*edg/ "edge"',
+            '~*chrome/ "chrome"',
+            '~*firefox/ "firefox"',
+            '~*safari/ "safari"',
+        ])
         self.http += [
+            client_type,
             "log_format dev '[$status] $upstream_response_time $http_host $request'",
-            f"access_log {self.log or self.prefix/'nginx.log'} dev",
+            "log_format prod '$time_local\t$status\t$upstream_response_time\t$body_bytes_sent\t$client_type\t$http_x_forwarded_for\t$host\t$request'",
+            f"access_log {self.log or self.prefix/'nginx.log'} {self.log_format}",
+            'error_log stderr',
             'sendfile on',
             'keepalive_timeout 5',
             'proxy_read_timeout 3600',
             f'client_max_body_size {self.max_body_size}',
             'include mime.types',
             'server_names_hash_bucket_size 64',
-        ] + [f"{x}_temp_path {self.prefix/'temp'}" for x in ['client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi']]
+        ] + [f"{x}_temp_path {self.temp/x}" for x in ['client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi']]
 
 
-    def proxy_cache_path(self, path=None, zone='default_zone'):
-        path = path or self.prefix/'proxy_cache'
-        path.mkdir(parents=True, exist_ok=True)
+    def proxy_cache_path(self, name='proxy_cache', zone='default_zone'):
         self.proxy_cache_zones.add(zone)
-        self.http += [f'proxy_cache_path {path} levels=1:2 keys_zone={zone}:10m max_size=1g inactive=30d use_temp_path=off']
+        self.http += [f'proxy_cache_path {self.temp/name} levels=1:2 keys_zone={zone}:10m max_size=1g inactive=30d use_temp_path=off']
 
 
     def __getattr__(self, k):
@@ -146,7 +165,7 @@ class Nginx(SysTool):
         cfg = [
             f'daemon off',
             f'worker_processes {self.workers}',
-            f'pid {self.prefix}/nginx.pid',
+            f'pid {self.pid}',
             *(self.user,)*bool(self.user),
             ('events', [
                 'worker_connections 1024',

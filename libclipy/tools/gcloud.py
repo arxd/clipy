@@ -272,4 +272,10 @@ class SSHSession():
         ''' This returns a subclass of `Cmd` that overrides the `call()` method to use paramiko's channels
         '''
         return SSHCmd(self.ssh_transport, *args, **kwargs)
-    
+
+
+    def write_file(self, path, *lines, chmod='644', append=False):
+        print(f"ssh.write_file({str(path)!r})")
+        lines = '\n'.join(lines)
+        self.cmd(f"sudo tee{' -a'*append} {path} > /dev/null << 'EOF'\n{lines}\nEOF\n").call()
+        if chmod is not None: self.cmd(f'sudo chmod {chmod} {path}').call()

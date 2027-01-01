@@ -35,15 +35,15 @@ class Rsync(SysTool):
         self.chdir = chdir or Path('.')
         self.args = ['-vz', '-rtp', '-l' if links else '-L']
         if args: self.args += args
-        remote = remote.rsplit(':',1)
+        remote = (remote or '').rsplit(':',1)
         ssh = 'ssh'
         if len(remote) == 2: ssh += f' -p {remote[1]}'
         if i is not None: ssh += f' -i {i}'
         if not host_check: ssh += ' -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
-        self.args += ['-e', f'{ssh} {remote[0]}']
+        if remote[0]: self.args += ['-e', f'{ssh} {remote[0]}']
 
 
-    def sync(self, dest, *src, chown=None, sudo=False, delete=True, dry=False, **kwargs):
+    def sync(self, dest, *src, chown=None, sudo=False, delete=True, dry=False, local=False, **kwargs):
         ''' Sync the files to the destination.
 
         Note that files cannot be renamed because the destination `dest` is always a folder (so you cannot specify a destination filename)
@@ -82,7 +82,7 @@ class Rsync(SysTool):
                         f.write(f'+ {s}\n')
                 f.write('- *\n')
         # Run the sync
-            self(*self.args, *cmd, '--filter', f'. {tmp.name}', str(self.chdir) + '/', f":{dest}", **kwargs).call()
+            self(*self.args, *cmd, '--filter', f'. {tmp.name}', str(self.chdir) + '/', f"{'' if local else ':'}{dest}", **kwargs).call()
 
 
     def merge(self, *args, **kwargs):

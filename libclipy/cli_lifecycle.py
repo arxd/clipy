@@ -1,7 +1,7 @@
-from cli import Command, Cmd
+from cli import Command, Cmd, project_root, main, env_prefix
 from config import system, target
 from libclipy.core.venv import Venv
-from libclipy.lib.setup_system import SetupSystem, disable_apt_systemd, install_run_service, freeze_app_source, import_gpg_key, install_gpg_25
+from libclipy.lib.setup_system import SetupSystem, disable_apt_systemd, import_gpg_key, install_gpg_25, create_user, mount_swap, install_service, logrotate, oslogin_auto_group, install, build_clipy, local_rsync
 from libclipy.cli_nginx import install_nginx_service
 
 
@@ -17,22 +17,34 @@ def setup(*, start=None, stop=None, git_commit=''):
         --git-commit <str>
             This is kept in the setup_journal.log to identify which git commit called setup.
     '''
-    from config import local_root
-    from libclipy.cli_gcp import gce_exe
-    APT_PACKAGES = 'curl gnupg libaio1t64 nginx certbot python3-certbot-nginx'.split(' ')
+    name = SetupSystem.name.v
+    APT_PACKAGES = 'curl gnupg nginx certbot python3-certbot-nginx'.split(' ')
     SetupSystem().setup(start, stop, git_commit,
         Cmd('apt-get', 'update').env(DEBIAN_FRONTEND='noninteractive'),
         (disable_apt_systemd, {}),
-        Cmd('apt-get', 'full-upgrade', '-y').env(DEBIAN_FRONTEND='noninteractive'),
+        (mount_swap, {}),
+        #Cmd('apt-get', 'full-upgrade', '-y').env(DEBIAN_FRONTEND='noninteractive'),
         Cmd('apt-get', 'install', '-y', *APT_PACKAGES).env(DEBIAN_FRONTEND='noninteractive'),
         (install_gpg_25, {}),
-        (import_gpg_key, {}),
-        (install_run_service, {}),
-        (install_nginx_service, {}),
+        (create_user, {'user':name, 'home':f'/var/opt/{name}'}),
+        (oslogin_auto_group, {'uv':'sudoers', name:'sudoers', 'www-data':'sudoers'}),
+        (logrotate, {'name':f'{name}-run', 'log':f'/var/log/{name}/run.log', 'chown':f':{name}', 'copytruncate':True}),
+        (install_service, {'name':f'{name}-run', 'log':f'/var/log/{name}/run.log', 'exe':f'/usr/local/bin/{name} run', 'rotate':f'{name}-run'}),
+        (install_nginx_service, {'name':name}),
         'deploy',
-        (freeze_app_source, {'_SYSTEM':system.v, '_TARGET':'.'.join(target.v), '_LOCAL_ROOT':local_root.v}),
+        (import_gpg_key, {'user':name, 'home':f'/var/opt/{name}', 'key_name':f'sa_{name}'}),
+        'build',
+        (local_rsync, {'dest':f'/tmp/build-{name}-www', 'chdir':f'{project_root}/web', 'src':['***']}),
+        Cmd('chown', '-R', f'root:www-data', f'/tmp/build-{name}-www'),
+        Cmd('chmod', '-R', 'u=rX,g=rX,o=', f'/tmp/build-{name}-www'),
+        (build_clipy, {'name':name, '_GPG_HOME': f'/var/opt/{name}/.gnupg', '_SYSTEM': system.v, '_TARGET': '.'.join(target.v), '_LOCAL_ROOT': f'/var/opt/{name}',}),
+        'install',
+        Cmd('systemctl', 'stop', f'{name}-run', f'{name}-nginx'),
+        (install, {'src':f'/tmp/build-{name}', 'dest':f'/opt/{name}'}),
+        (install, {'src':f'/tmp/build-{name}-www', 'dest':f'/opt/{name}-www'}),
         'run',
-        Cmd('systemctl', 'start', '--all', f'{gce_exe.v}-*.service'),
+        Cmd('systemctl', 'start', f'{name}-run'), # start them separately or there are logrotate errors
+        Cmd('systemctl', 'start', f'{name}-nginx'),
     )
 
 
@@ -55,11 +67,14 @@ async def run(*, port__p=None, only_server=False):
 
 
 
+@Venv('cli::main', req='aiohttp')
 @Command()
-async def call(cmd, **kwargs):
+async def call(cmd, *, url=None, **kwargs):
     ''' Call the api
     '''
     from server.ws_client import WSClient
+    from server import ws_url
+    if url is not None: ws_url.v = url
     async with WSClient() as client:
         return await client.call(**{'cmd':cmd, **kwargs})
     print(cmd, kwargs)

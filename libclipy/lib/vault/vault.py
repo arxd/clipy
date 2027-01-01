@@ -81,6 +81,7 @@ class Vault():
 
     @classmethod
     def vault_path(self):
+        if not self.path.v: raise ValueError(f"Vault.path is not configured, so the vault can't be used")
         return project_root / self.path.v
 
 

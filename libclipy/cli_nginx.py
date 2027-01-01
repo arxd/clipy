@@ -1,5 +1,6 @@
 from cli import Command, project_root, Cmd
-from config import local_root, hostname
+from config import hostname
+from libclipy.tools.nginx import Nginx
 
 
 def _nginx_config(nginx, server, ws_port):
@@ -21,7 +22,6 @@ def nginx(*, port__p=443, tls=True, ws_port=9001):
             If the port is 443 then 80 will be redirected to it.
     '''
     import socket
-    from libclipy.tools.nginx import Nginx
     from libclipy.tools.openssl import OpenSSL
     nginx = Nginx()
     san = [socket.gethostname(), 'dev.localhost', 'localhost']
@@ -42,32 +42,20 @@ def nginx(*, port__p=443, tls=True, ws_port=9001):
 def service_nginx():
     ''' Run nginx as a service
     '''
-    from libclipy.tools.nginx import Nginx
-    from libclipy.cli_gcp import gce_user
-    nginx = Nginx(user=f'user {gce_user.v} {gce_user.v}', log=local_root.path('logs/nginx.log'))
+    from libclipy.lib.setup_system import SetupSystem
+    name = SetupSystem.name.v
+    nginx = Nginx(user=f'user nobody www-data', temp='/tmp', log_format='prod', log=f'/var/log/{name}/nginx.log', pid=f'/var/run/{name}/nginx.pid')
     nginx.cors(hostname.v)
-    server = nginx.server(name=[hostname.v], port=8080, root=project_root/'web')
+    server = nginx.server(name=[hostname.v], port=8080, root=f'/opt/{name}-www')
     _nginx_config(nginx, server, 9001)
     nginx.config()
     return nginx.run().exec()
 
 
 
-def install_nginx_service():
-    from libclipy.lib.setup_system import write_file
-    from libclipy.cli_gcp import gce_exe
-    log = local_root.path('logs/nginx.log', ensure=True)
-    lines = [
-        '[Unit]',f'Description={gce_exe.v} nginx', 'After=network-online.target remote-fs.target nss-lookup.target', '',
-        '[Service]', f'ExecStart=/usr/local/bin/{gce_exe.v} service-nginx', 'TimeoutStopSec=15s', 'Restart=always', '',
-        '[Install]', 'WantedBy=multi-user.target'
-    ]
-    write_file(f'/etc/systemd/system/{gce_exe.v}-nginx.service', *lines)
-    Cmd('systemctl', 'daemon-reload').say().call()
-    Cmd('systemctl', 'enable', f'{gce_exe.v}-nginx.service').say().call()
-# Rotate logs
-    write_file(f'/etc/logrotate.d/{gce_exe.v}-nginx',
-        f"{log} {{", 'size 4096k', 'rotate 32', 'compress', 'delaycompress', 'dateext', 'dateformat .%Y-%m-%d-%H%M',
-                    'postrotate', f"kill -USR1 $(cat {local_root.path('nginx/nginx.pid')}) >/dev/null 2>&1 || true", 'endscript', '}',
-    )
-    log.write_text('')
+def install_nginx_service(*, name):
+    from libclipy.lib.setup_system import logrotate, install_service
+    install_service(name=f'{name}-nginx', exe=f'/usr/local/bin/{name} service-nginx', after=['network-online.target', 'remote-fs.target', 'nss-lookup.target'], rotate=f'{name}-nginx')
+    Cmd('install', '-d', '-m', 750, '-o', 'root', '-g', name, f'/var/run/{name}').say().call()
+    logrotate(name=f'{name}-nginx', log=f'/var/log/{name}/nginx.log', sigusr=f'/var/run/{name}/nginx.pid', chown=f':{name}')
+    

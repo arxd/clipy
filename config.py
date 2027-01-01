@@ -4,9 +4,9 @@ from libclipy.cli_util import codes
 from libclipy.core.config import verbosity, local_root, output, system, target
 from libclipy.cli_testing import test_dirs
 from libclipy.tools.uv import Uv
-from libclipy.cli_gcp import gce_user_key
-from libclipy.lib.vault.vault import Secret
 from libclipy.tools.gpg import Gpg
+from libclipy.cli_gcp import setup_enabled
+from libclipy.lib.setup_system import SetupSystem
 from server import ws_url, caps_defs
 uv_cmd = Uv.cmd
 gpg_home = Gpg.home
@@ -25,6 +25,10 @@ def local():
     }
     ws_url.v = 'wss://localhost/ws'
     caps_defs.v = {'ping':'', 'root':'ping'}
-    gce_user_key.v = Secret('stage_sa_clipy')
     Target.try_import('local.config::local')
-    
+
+
+@Target()
+def stage():
+    setup_enabled.v = True
+    Target.try_import('local.config::stage')

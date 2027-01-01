@@ -1,7 +1,6 @@
 from cli import Command, print
-from .vault import Vault
 from libclipy.tools.gpg import Gpg
-from ..time import Time
+from .vault import Vault
 
 
 @Command('.cli')
@@ -78,7 +77,7 @@ def ls(key=None):
 
 
 @Command()
-def set(name, *, role__r=[], bytes__b=0, clipboard__c=False, no_value=False):
+def set(name, *, role__r=[], bytes__b=0, clipboard__c=False, no_value=False, file__f=None):
     ''' Set a secret key.
 
     If no special password, bytes, or key is requested then a prompt lets you type in the value.
@@ -92,6 +91,8 @@ def set(name, *, role__r=[], bytes__b=0, clipboard__c=False, no_value=False):
             Set a base64-encoded random number of bytes.  Uses altchars=b'-_'
         --clipboard -c
             Use the value on the clipboard (and then clears the clipboard)
+        --file -f <path>
+            A path to a file.  The file will read as binary and stored base64 encoded.  Uses altchars=b'-_'
         --no-value
             Only change the roles, not the value (the secret must already exist)
     '''
@@ -106,6 +107,10 @@ def set(name, *, role__r=[], bytes__b=0, clipboard__c=False, no_value=False):
         root.clipboard_clear()
         root.update()
         root.destroy()
+    elif file__f:
+        from pathlib import Path
+        import base64
+        value = base64.b64encode(Path(file__f).read_bytes(), altchars=b'-_').decode('ascii')
     elif bytes__b:
         value = secrets.token_urlsafe(bytes__b)
     else:

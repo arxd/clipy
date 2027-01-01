@@ -39,13 +39,12 @@ class Sqlite():
     '''
     version = 1
 
-    def __init__(self, db_file=':memory:'):
-        self.db_file = db_file
-        self.root = Path() if db_file == ':memory:' else Path(db_file).parent
+    def __init__(self, db_file=None):
+        self.db_file = db_file and Path(db_file)
         
 
     def __enter__(self):
-        self.cxn = sqlite3.connect(self.db_file, isolation_level=None, check_same_thread=True)
+        self.cxn = sqlite3.connect(str(self.db_file or ':memory:'), isolation_level=None, check_same_thread=True)
         self.db_init()
         return self
 

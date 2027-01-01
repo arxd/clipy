@@ -1,7 +1,8 @@
-# python is executed with -I, so we need to manually add the project root to the path and apply PYTHON* options.
+# python is executed with -I, so we need to manually add the project root to the path and apply PYTHON* options.  FIXME: add -B when PYTHONDONTWRITEBYTECODE
 import sys, os, signal, time
 sys.path.insert(0, sys.argv[3])
-if os.environ.get('PYTHONUNBUFFERED'): sys.stdout.reconfigure(write_through=True)
+sys.stdout.reconfigure(line_buffering=True, write_through=True)
+sys.stderr.reconfigure(line_buffering=True, write_through=True)
 
 # Read config from shared memory, apply targets, and set up logging
 from libclipy.core.config import bootstrap, output

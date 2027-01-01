@@ -1,17 +1,26 @@
 import json, tempfile
-from cli import Cmd, env_prefix, project_root, main
-from config import local_root
-from libclipy.core.errors import CmdError
+from cli import Cmd, ConfigVar, env_prefix, project_root, main, name as project_name
 from pathlib import Path
 from datetime import datetime
 
 class SetupSystem():
-    # You can add new cmds to the **end** of `CMD` without changing the version.
-    # Otherwise change the SETUP_VERSION with any change to CMDS so that you don't accedentally run setup in an incompatable environment.
-    version = 0
+    ''' This class manages the setup and installation of a cloud system
 
+    You can add new cmds to the **end** of `CMD` without changing the version.
+    Otherwise change the SETUP_VERSION with any change to CMDS so that you don't accedentally run setup in an incompatable environment.
+    '''
+    version = 0
+    name = ConfigVar('SetupSystem.name The name of the clipy executable, user, and various directories /var/opt/setup/{name} /var/opt/{name}, ~/{name} etc.', default=project_name)
+    gpg_keys = ConfigVar('SetupSystem.gpg_keys A list of secret gpg keys in the vault that need to be available on the system', cast='split', default='')
+
+
+    @classmethod
+    def setup_path(self):
+        return Path(f'/var/opt/setup/{SetupSystem.name.v}')
+
+    
     def __init__(self):
-        self.path = local_root.path('setup_journal.json')
+        self.path = self.setup_path()/'setup_journal.json'
         try:
             self.info = json.loads(self.path.read_text(encoding='utf8'))
         except FileNotFoundError:
@@ -50,7 +59,8 @@ class SetupSystem():
 
 
 
-def write_file(path, *lines, chmod='644', mode='w', chown=None):
+def write_file(path, lines, chmod='644', mode='w', chown=None):
+    print(f"write_file({str(path)!r})")
     with open(path, mode) as f:
         f.write('\n'.join(lines)+'\n')
     if chmod is not None: Cmd('chmod', chmod, path).call()
@@ -58,56 +68,102 @@ def write_file(path, *lines, chmod='644', mode='w', chown=None):
 
 
 
+def local_rsync(dest, src, chdir=None):
+    from libclipy.tools.rsync import Rsync
+    Cmd('rm', '-rf', dest).call()
+    Rsync(chdir=chdir or project_root).sync(dest, *src, local=True)
+
+
+
+def ensure_file_sections(path, comment='#', **set_lines):
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    ranges = ({},{})
+# Find existing lines
+    for lno, line in enumerate(lines):
+        if not line.lstrip().startswith(comment): continue
+        parts = line.strip().split()
+        if parts[1] in ('begin','end') and parts[2] in set_lines:
+            ranges[parts[1]=='end'][parts[2]] = lno
+# Replace in reverse order
+    for grp, l0 in sorted(ranges[0].items(), key=lambda x:-x[1]): lines[l0+1:ranges[1][grp]] = set_lines[grp]
+# Create non-existant groups
+    for grp, grp_lines in set_lines.items():
+        if grp in ranges[0]: continue
+        lines += [f'{comment} begin {grp}', *grp_lines, f'{comment} end {grp}']
+# write the lines
+    Path(path).write_text('\n'.join(lines)+'\n', encoding="utf-8")
+
+
+
+def oslogin_auto_group(**grps):
+    ensure_file_sections('/etc/pam.d/sshd', oslogin_auto_group=[
+        f'session optional pam_exec.so /usr/local/bin/oslogin_auto_group {grp} {permission}'
+        for grp, permission in grps.items()
+    ])
+
+
+
+def create_user(user, home=None, mode='750'):
+    Cmd('useradd', '--no-create-home', '--system', '--user-group', '--shell', '/sbin/nologin', '--home-dir', home or '/', user).say().call()
+    if home: Cmd('install', '-d', '-m', mode, '-o', user, '-g', user, home).say().call()
+
+
+
 def disable_apt_systemd():
-    write_file('/usr/sbin/policy-rc.d', '#!/bin/sh', 'exit 101', chmod='755')
+    write_file('/usr/sbin/policy-rc.d', ['#!/bin/sh', 'exit 101'], chmod='755')
 
 
 
-def install_run_service(*, wants=None, mounts=None):
-    from libclipy.cli_gcp import gce_exe
-    log = local_root.path(f'logs/{gce_exe.v}-run.log', ensure=True)
-    after = (wants or []) + ['network.target']
-    write_file(f'/etc/systemd/system/{gce_exe.v}-run.service',
-        '[Unit]', f'Description={gce_exe.v} Service',
+def logrotate(name, log, chmod='750', copytruncate=False, sigusr=None, chown=None):
+    usr, grp = (chown or ':').split(':')
+    usr, grp = (usr or 'root'), (grp or 'root')
+    Cmd('install', '-d', '-m', chmod, '-o', usr, '-g', grp, Path(log).parent).say().call()
+    write_file(f'/etc/logrotate.d/{name}',[
+        f"{log} {{",
+        'size 4096k', f'rotate 999999',
+        *('copytruncate',)*copytruncate,
+        'delaycompress', 'compress',
+        'missingok', 'notifempty',
+        'dateext', 'dateformat .%Y-%m-%d-%H%M%S',
+        *('postrotate', f"kill -USR1 $(cat {sigusr}) >/dev/null 2>&1 || true", 'endscript')*bool(sigusr),
+        '}',
+    ])
+
+
+
+def install_service(name, exe, wants=None, after=None, mounts=None, log=None, rotate=None):
+    if after is None: after = (wants or []) + ['network.target']
+    write_file(f'/etc/systemd/system/{name}.service', [
+        '[Unit]', f'Description={name} service',
             *(f"RequiresMountsFor={' '.join(mounts or [])}",)*bool(mounts),
             *(f"Wants={' '.join(wants or [])}",)*bool(wants), 
             f"After={' '.join(after)}", '',
-        '[Service]', f'ExecStart=/usr/local/bin/{gce_exe.v} run', 'TimeoutStopSec=15s', 'Restart=always',
-            f"StandardOutput=truncate:{log}", f"StandardError=truncate:{log}", '',
+        '[Service]', f'ExecStart={exe}', 'TimeoutStopSec=30s', 'Restart=always',
+            *(f"StandardOutput=append:{log}", f"StandardError=append:{log}")*bool(log),
+            *(f"ExecStartPre=+/usr/sbin/logrotate -f /etc/logrotate.d/{rotate}",)*bool(rotate),
+            '',
         '[Install]', 'WantedBy=multi-user.target'
-    )
+    ])
     Cmd('systemctl', 'daemon-reload').say().call()
-    Cmd('systemctl', 'enable', f'{gce_exe.v}-run.service').say().call()
-# Rotate logs
-    write_file(f'/etc/logrotate.d/{gce_exe.v}-run',
-        f"{log} {{", 'size 4096k', 'rotate 32', 'compress', 'delaycompress', 'dateext', 'dateformat .%Y-%m-%d-%H%M', '}',
-    )
-    log.write_text('')
+    Cmd('systemctl', 'enable', f'{name}.service').say().call()
+    
+
+
+def install(src, dest):
+    Cmd('rm', '-rf', dest).say().call()
+    Cmd('mv', src, dest).say().call()
+    
 
 
 
-def freeze_app_source(**env):
-    from libclipy.cli_gcp import gce_user, gce_exe
-    home = f'/home/{gce_user.v}'
-    # FIXME : Do different python versions (pyenvs) have compatable bytecode?
-    Cmd(main.bin_path/'python', '-m', 'compileall', '-q', '-j', '0', f'{home}/src').say().call()
-    Cmd('chown', '-R', f'root:{gce_user.v}', f'{home}/src').say().call()
-    Cmd('chmod', '-R', 'u=rX,g=rX,o=', f'{home}/src').say().call()
-    env['PYTHONDONTWRITEBYTECODE'] = 1
-    env[f'{env_prefix}GPG_HOME'] = f'{home}/.gnupg'
-    env = ' '.join(f"{env_prefix[:-1]*k.startswith('_')}{k}={v}" for k,v in env.items())
-    write_file(f'/usr/local/bin/{gce_exe.v}', '#!/bin/sh', f'exec sudo {env} python3 {home}/src/cli.py "$@"', chmod='755')
-
-
-
-def mount_disk(*, name, path, chown=None):
+def mount_disk(name, path, chown=None):
     while not (blkid := Cmd('blkid', f'/dev/disk/by-id/google-{name}').say().on(2, ',,value','').on(0,'utf8,,').call()):
         Cmd('mkfs.ext4', f'/dev/disk/by-id/google-{name}').say().call()
     uuid = [x for x in blkid.split() if x.startswith('UUID=')][0]
     line = f'{uuid} {path} ext4 defaults 0 2'
     print(blkid)
     print(line)
-    write_file('/etc/fstab', line, mode='a')
+    ensure_file_sections('/etc/fstab', **{name:[line]})
     Cmd('install', '-d', path).say().call()
     Cmd('systemctl', 'daemon-reload').say().call()
     Cmd('mount', path).say().call()
@@ -115,12 +171,12 @@ def mount_disk(*, name, path, chown=None):
     
 
 
-def mount_swap(*, size_gb=2):
+def mount_swap(size_gb=2):
+    ensure_file_sections('/etc/fstab', swap=['/swapfile none swap sw 0 0'])
     Cmd('fallocate', '-l', f'{size_gb}G', '/swapfile').say().call()
     Cmd('chmod', '600', '/swapfile').say().call()
     Cmd('mkswap', '/swapfile').say().call()
     Cmd('swapon', '/swapfile').say().call()
-    write_file('/etc/fstab', '/swapfile none swap sw 0 0', 'a')
     Cmd('systemctl', 'daemon-reload').say().call()
 
 
@@ -130,28 +186,51 @@ def install_gpg_25():
             tmp.close()
             Cmd('curl', '-fsSL', f'https://repos.gnupg.org/deb/gnupg/trixie/gnupg-signing-key.gpg', '-o', tmp.name).say().call()
             Cmd('gpg', '--dearmor', '--yes', '-o', '/usr/share/keyrings/gnupg-keyring.gpg', tmp.name).say().call()
-    write_file('/etc/apt/sources.list.d/gnupg.sources',
+    write_file('/etc/apt/sources.list.d/gnupg.sources', [
         'Types: deb',
         'URIs: https://repos.gnupg.org/deb/gnupg/trixie/',
         'Suites: trixie',
         'Components: main',
         'Signed-By: /usr/share/keyrings/gnupg-keyring.gpg',
-    )
+    ])
     Cmd('apt-get', 'update').env(DEBIAN_FRONTEND='noninteractive').say().call()
     Cmd('apt-get', 'install', '-y', 'gnupg', 'libgcrypt20').say().call()
     Cmd('gpgconf', '--kill', 'all').say().call()
 
 
 
-def import_gpg_key():
+def import_gpg_key(home, user, key_name):
     from libclipy.tools.gpg import Gpg
-    from libclipy.cli_gcp import gce_user
-    home = f'/home/{gce_user.v}/.gnupg'
-    Cmd('install', '-d', '-m', '700', '-o', gce_user.v, '-g', gce_user.v, home).say().call()
-    Cmd('chmod', 'g-s', home).say().call()
-    key_file = f'{home}/../gpg_key.asc'
-    Gpg(home=home)('--import', key_file).say().call()
-    Cmd('rm', key_file).say().call()
     from libclipy.lib.vault.vault import Vault
-    Vault(home=home).load()
-    
+    src_key = f'{project_root}/../{key_name}.asc'
+    have_key = Path(home)/f'.gnupg/{key_name}.asc'
+    if not have_key.is_file() or Cmd('cmp', '-s', have_key, src_key).on([0,1], 'null,null,code').call():
+        Cmd('rm', '-rf', have_key.parent).say().call()
+        Cmd('install', '-d', '-m', '700', '-o', user, '-g', user, have_key.parent).say().call()
+        Gpg(home=have_key.parent)('--import', src_key).say().call()
+        Cmd('mv', src_key, have_key).say().call()
+        Vault(home=have_key.parent).load()
+    else:
+        Cmd('rm', src_key).say().call()
+
+
+
+def build_clipy(name, **env):
+    from libclipy.lib.vault.vault import Vault
+    env = {(f'{env_prefix}{k[1:]}' if k[0]=='_' else k): v for k,v in env.items()}
+    tmp = f'/tmp/build-{name}'
+# Copy files to the tmp directory
+    src = ['libclipy/***', 'server/**', 'config.py', 'cli.py']
+    if Vault.path.v: src.append(Vault.vault_path().relative_to(project_root))
+    local_rsync(tmp, src)
+# Compile
+    Cmd(main.bin_path/'python', '-m', 'compileall', '-q', '-j', '0', tmp).say().call()
+    Cmd('chown', '-R', f'root:{name}', tmp).call()
+    Cmd('chmod', '-R', 'u=rX,g=rX,o=', tmp).call()
+# Build the venvs
+    Cmd('install', '-d', '-o', name, '-g', name, '-m', '2775', Path(env[f'{env_prefix}LOCAL_ROOT'])/'.python').say().call() # FIXME: use the proper venv_path
+    Cmd(f'{tmp}/cli.py', 'venv').env(**env).say().call()
+# Make sure all users in the `name` group can run the script sudo
+    write_file(f'/etc/sudoers.d/{name}-clipy', [f'%{name} ALL=(root) NOPASSWD: /opt/{name}/cli.py'], chmod='440')
+# Create a script to proxy the needed environment variables
+    write_file(f'/usr/local/bin/{name}', ['#!/bin/sh', f'exec sudo -E {" ".join(k+"="+str(v) for k,v in env.items())} /opt/{name}/cli.py "$@"'], chmod='755')
